@@ -1105,9 +1105,48 @@ function renderStore(){
       <div class="chart"><h3>Sizes — sold vs on hand</h3><div class="legend"><span><i style="background:var(--online)"></i>Sold</span><span><i style="background:var(--store)"></i>On hand</span></div>${barsSvg(sizes,{h:180})}</div>
       <div class="chart"><h3>Top 10 here</h3><div class="tw" style="border:0"><table><tbody>${rows0.slice(0,10).map(r=>`<tr class="click" data-k="${esc(r.style_code)}|${esc(r.colour||"")}"><td><b>${esc(r.product_name)}</b> <span class="muted">${esc(title(r.colour))}</span></td><td class="r num"><b>${n0(r.sold)}</b></td><td class="r num muted">${n0(r.on_hand)} oh</td></tr>`).join("")}</tbody></table></div></div>
     </div>
+    <div class="row" style="margin-top:12px;justify-content:space-between">
+      <div class="muted">${rows.length} styles shown${status?` · ${status}`:""} — plan moves for exactly these:</div>
+      <div class="row" style="margin:0">
+        <button class="btn primary" id="stMoveOut" type="button" title="Send the shown styles' idle pieces to stores where they sell">${st.store?.code!=="ALL"?"Move idle stock out of "+esc(st.store.display_name):"Rebalance between stores"}</button>
+        <button class="btn primary" id="stBringIn" type="button" title="Bring the shown styles' short sizes in from the warehouse or other stores">${st.store?.code!=="ALL"?"Fill gaps at "+esc(st.store.display_name):"Fill gaps from warehouse"}</button>
+      </div>
+    </div>
+    <div id="stPlan" style="display:none;margin-top:10px"></div>
     <div class="tw" style="margin-top:12px"><table id="stTable"><thead><tr><th>Style</th><th>Colour</th><th>Category</th><th>Status</th><th class="r">Sold</th><th class="r" title="same length period before">Prev</th><th class="r">On hand</th><th title="sizes on the shelf now: size qty · sold-out sizes struck through (sold in period, nothing left)">Sizes on hand</th><th class="r">Transit</th><th class="r" title="sold ÷ (sold + on hand)">Sell-thru</th><th class="r" title="units per day since launch at this store">/day</th><th class="r">Cover</th><th>Last sale</th><th>Launched</th></tr></thead><tbody>${
       rows.map(r=>`<tr class="click" data-k="${esc(r.style_code)}|${esc(r.colour||"")}"><td><b>${esc(r.product_name||"")}</b><br><span class="muted num" style="font-size:11px">${esc(r.style_code)}</span></td><td>${esc(title(r.colour))}</td><td class="muted">${esc(r.category||"")}</td><td>${chip(r.status)}</td><td class="r num"><b>${n0(r.sold)}</b></td><td class="r num muted">${n0(r.sold_prev)}</td><td class="r num">${n0(r.on_hand)}</td><td>${sizeChips(r.sizes)}</td><td class="r num muted">${r.in_transit||"–"}</td><td class="r num">${r.sell_through_pct!=null?r.sell_through_pct+"%":"–"}</td><td class="r num">${r.rate_since_launch||"–"}</td><td class="r num ${r.cover_days!=null&&r.cover_days>90?"err":""}">${r.cover_days!=null?r.cover_days+"d":"–"}</td><td class="num">${r.last_sale?d(r.last_sale):"<span class='muted'>never</span>"}</td><td class="num muted">${r.launch_date?d(r.launch_date):""}</td></tr>`).join("") || `<tr><td class="empty" colspan="13">Nothing matches</td></tr>`}</tbody></table></div>`;
   $("#stBody").querySelectorAll("tr.click").forEach(tr => tr.onclick = () => openSkuMatrix(tr.dataset.k));
+  $("#stMoveOut").onclick = () => storePlan("out");
+  $("#stBringIn").onclick = () => storePlan("in");
+}
+// Transfer plan scoped to the styles shown in the store dashboard; "out" = this store as sender, "in" = this store as receiver
+async function storePlan(dir){
+  const st=S.st, store=st.store?.code!=="ALL"?st.store.code:null, rows=(S._stRows||[]);
+  const keys=[...new Set(rows.map(r=>`${r.style_code}|${r.colour||""}`))].slice(0,120);
+  const P=$("#stPlan"); P.style.display="block"; P.innerHTML=`<div class="card"><span class="muted">Planning ${keys.length} styles…</span></div>`; P.scrollIntoView({behavior:"smooth",block:"nearest"});
+  if(!keys.length){ P.innerHTML=`<div class="card muted">No styles in the list to plan.</div>`; return; }
+  let plan; try { plan = await rpc("dashboard_dist_plan",{p_keys:keys,p_target_days:28,p_mode: dir==="out"?"store":"all"}); } catch(e){ P.innerHTML=`<div class="card err">${esc(e.message)}</div>`; return; }
+  let mv=plan.moves||[];
+  if(store) mv = mv.filter(m => dir==="out" ? m.from_code===store : m.to_code===store);
+  const groupKey = dir==="out" ? "to_name" : "from_name";
+  const by={}; mv.forEach(m=>{ (by[m[groupKey]] ??= {name:m[groupKey], qty:0, rows:[]}); by[m[groupKey]].qty+=m.qty; by[m[groupKey]].rows.push(m); });
+  const groups=Object.values(by).sort((a,b)=>b.qty-a.qty);
+  const units=mv.reduce((t,m)=>t+m.qty,0);
+  const where = store ? st.store.display_name : "all stores";
+  P.innerHTML=`<div class="card">
+    <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+      <h3 style="margin:0">${dir==="out"?`Move out of ${esc(where)}`:`Bring in to ${esc(where)}`} <span class="muted">· ${keys.length} styles · ${n0(units)} pcs · ${mv.length} SKU lines</span></h3>
+      <div class="row" style="margin:0"><button class="btn primary" id="stPlanExport" type="button">Export transfer list (CSV)</button><button class="btn" id="stPlanClose" type="button">Close</button></div>
+    </div>
+    <p class="muted" style="font-size:12px;margin:6px 0 10px">${dir==="out"
+      ? "Pieces of the shown styles that are sitting here without selling (no sale in 30+ days, launched 3+ weeks ago), sent to stores where the same size is short of 28 days' cover."
+      : "Sizes of the shown styles that this store will run out of within 28 days at its own rate of sale, filled from the warehouse first, then from stores where the style isn't moving."}</p>
+    <div class="tw"><table><thead><tr><th>${dir==="out"?"To":"From"}</th><th>Style</th><th>Colour</th><th>Size</th><th>SKU</th><th class="r">Qty</th><th>Why</th></tr></thead><tbody>${
+      mv.length ? groups.map(g=>`<tr class="grp"><td colspan="5"><b>${esc(g.name)}</b></td><td class="r num"><b>${n0(g.qty)}</b></td><td></td></tr>`+
+        g.rows.sort((a,b)=>a.product_name.localeCompare(b.product_name)||sIdx(a.size)-sIdx(b.size)).map(m=>`<tr><td></td><td><b>${esc(m.product_name)}</b></td><td>${esc(title(m.colour))}</td><td>${esc(m.size||"–")}</td><td class="num muted" style="font-size:11px">${esc(m.sku)}</td><td class="r num"><b>${m.qty}</b></td><td class="muted">${esc(m.reason)}</td></tr>`).join("")).join("")
+      : `<tr><td class="empty" colspan="7">${dir==="out"?"Nothing to move out: either these styles are still selling here, or no other store is short of the sizes sitting here.":"Nothing to bring in: every size of these styles is covered for 28 days, or nothing is available anywhere."}</td></tr>`}</tbody></table></div></div>`;
+  $("#stPlanClose").onclick=()=>{ P.style.display="none"; P.innerHTML=""; };
+  $("#stPlanExport").onclick=()=>exportCsv(`mulmul-transfers-${dir}-${store||"all"}-${stamp()}.csv`,[["from_code","From"],["from_name","From name"],["to_code","To"],["to_name","To name"],["sku","SKU"],["style_code","Style code"],["product_name","Style"],[m=>title(m.colour),"Colour"],["size","Size"],["qty","Qty"],["mrp","MRP"],[m=>m.mode==="wh"?"Warehouse → store":m.mode==="store"?"Store → store":"New launch","Type"],["reason","Reason"]],mv);
 }
 function renderMatrix(){
   const m=S.sm; if(!m) return; const terms=termsOf($("#stSearch").value); const cat=msVal($("#stCat"));
