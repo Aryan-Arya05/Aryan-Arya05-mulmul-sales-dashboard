@@ -249,6 +249,7 @@ svg text{font-family:var(--sans);font-size:11px;fill:var(--muted)}
     <button data-tab="stores">Stores</button>
     <button data-tab="aging">Aging</button>
     <button data-tab="ask">Ask</button>
+    <button data-tab="logs">Logs</button>
   </nav>
   <div class="fresh" id="fresh"></div>
   <div class="whoami"><span id="who"></span><button type="button" id="whoOut">Sign out</button></div>
@@ -380,6 +381,20 @@ svg text{font-family:var(--sans);font-size:11px;fill:var(--muted)}
     </div>
     <div id="stBody"><div class="empty">Loading…</div></div>
   </section>
+  <section id="logs">
+    <h2>Activity log <small>who did what on this dashboard, and when — every view opened, query run, export taken and question asked</small></h2>
+    <div class="filters">
+      <select id="lgPreset"><option value="7">Last 7 days</option><option value="1">Yesterday + today</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="custom">Custom</option></select>
+      <input type="date" id="lgFrom"><span class="muted">to</span><input type="date" id="lgTo">
+      <select id="lgUser"><option value="">Everyone</option></select>
+      <select id="lgAction"><option value="">All actions</option><option value="open">Opened a tab</option><option value="query">Ran a query</option><option value="export">Exported CSV</option><option value="ask">Asked a question</option><option value="load">Loaded data</option><option value="read">Read a view</option></select>
+      <input type="search" id="lgSearch" placeholder="Search details: a style, a store, a question…">
+      <button class="btn" id="lgApply" type="button">Apply</button>
+      <span class="right muted" id="lgNote"></span>
+      <button class="btn" id="lgExport" type="button">Export CSV</button>
+    </div>
+    <div id="lgBody"><div class="empty">Loading…</div></div>
+  </section>
   <section id="prod">
     <h2>Production tracker <small>stage from the Replenishment sheet dates · lead benchmark from settings</small></h2>
     <div class="cards" id="prodCards"></div>
@@ -438,6 +453,8 @@ async function dash(body){
   if(r.status === 403) showGate("denied");
   return r;
 }
+// Activity log events (who did what, when) — best effort, never blocks the UI
+const logEv = (event, name, detail) => { try { dash({op:"log", event, name, detail}).catch(()=>{}); } catch(e){} };
 async function q(path){
   const r = await dash({ op:"rest", path });
   if(!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`);
@@ -499,6 +516,7 @@ function renderFresh(){
 
 // ---------- CSV export ----------
 function exportCsv(filename, cols, rows){
+  logEv("export", filename, { rows: rows.length, columns: cols.length });
   const esc_ = v => { v = v==null ? "" : String(v); return /[",\n]/.test(v) ? `"${v.replace(/"/g,'""')}"` : v; };
   const csv = [cols.map(c=>esc_(c[1])).join(",")].concat(rows.map(r => cols.map(c => esc_(typeof c[0]==="function" ? c[0](r) : r[c[0]])).join(","))).join("\n");
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff"+csv], {type:"text/csv;charset=utf-8"})); a.download = filename; a.click(); URL.revokeObjectURL(a.href);
@@ -1029,7 +1047,8 @@ async function openDistPlan(keys){
     dist:'<circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="12" cy="18" r="2"/><path d="M7 6h10M6.5 7.7 10.7 16M17.5 7.7 13.3 16"/>',
     stores:'<path d="M3 10 5 4h14l2 6"/><path d="M3 10h18v2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/><path d="M5 14v6h14v-6M10 20v-4h4v4"/>',
     aging:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-    ask:'<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-5A8 8 0 1 1 21 12z"/><path d="M12 8.5a2 2 0 0 1 2 2c0 1.5-2 1.5-2 3M12 16.5h.01"/>'
+    ask:'<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-5A8 8 0 1 1 21 12z"/><path d="M12 8.5a2 2 0 0 1 2 2c0 1.5-2 1.5-2 3M12 16.5h.01"/>',
+    logs:'<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>'
   };
   document.querySelectorAll("nav button[data-tab]").forEach(b => { const k=b.dataset.tab; if(I[k]) b.insertAdjacentHTML("afterbegin", `<svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`); });
   ["ovApply","ppApply","inApply","dsPlanSel","dsPlanTop","collApply","stApply","smApply","setApply"].forEach(id => { const b=document.getElementById(id); if(b) b.classList.add("primary"); });
@@ -1178,6 +1197,68 @@ $("#stExport").onclick = () => { const v=$("#stView").value; const [a,b]=stRange
   else if(v==="matrix"){ const rows=S._smRows||[]; const cols=[["product_name","Style"],["style_code","Style code"],[r=>title(r.colour),"Colour"],["category","Category"],["total","Total"]].concat(Object.keys(rows[0]||{}).filter(k=>!["product_name","style_code","colour","category","total"].includes(k)).map(k=>[k,k])); exportCsv(`mulmul-store-matrix-${a}-to-${b}.csv`, cols, rows); }
   else exportCsv(`mulmul-set-completion-${$("#stStore").value||"all"}.csv`, [["top_name","Top"],["bottom_name","Bottom"],["dupatta_name","Dupatta"],[r=>title(r.colour),"Colour"],["store_name","Store"],["complete_sets","Complete sets"],["complete_sizes","Complete sizes"],["missing_bottom","Top without bottom"],["missing_top","Bottom without top"],["no_dupatta_sizes","No dupatta"],["sold_30","Sold 30d"]], S._setRows||[]); };
 document.querySelector('nav button[data-tab="stores"]').addEventListener("click", () => { if(!S.st && !S.sm && !S.sets) loadStores(); });
+
+// ---------- Activity log ----------
+function lgRange(){ const v=$("#lgPreset").value; const today=new Date(); today.setHours(0,0,0,0);
+  if(v==="custom") return [$("#lgFrom").value, $("#lgTo").value];
+  return [fmtD(new Date(today.getTime()-(+v-(v==="1"?0:1))*86400000)), fmtD(today)]; }
+const ACTION_LABEL = { open:"Opened", query:"Query", export:"Export", ask:"Asked", load:"Loaded", read:"Read" };
+const TAB_LABEL = { overview:"Overview", repl:"Replenishment", products:"Products", attr:"Attributes", prod:"Production", inwards:"Inwards", dist:"Distribution", stores:"Stores", aging:"Aging", ask:"Ask", logs:"Logs" };
+const QUERY_LABEL = { dashboard_products:"Products list", dashboard_period:"Period sales", dashboard_period_daily:"Period daily", dashboard_weekly:"Weekly sales", dashboard_stores:"Store sales", dashboard_store_totals:"Store totals",
+  dashboard_inwards:"Inwards", dashboard_inward_stores:"Inward → stores", dashboard_stock_aging:"Stock aging", dashboard_stock_aging_detail:"Aging detail", dashboard_stock_intransit:"INTRANSIT bin", dashboard_stock_transfers:"Stock in transit", dashboard_stock_transfer_skus:"Transit SKU export",
+  dashboard_dist_overview_cached:"Distribution overview", dashboard_dist_plan:"Transfer plan", dashboard_store:"Store dashboard", dashboard_store_matrix:"Store × style matrix", dashboard_sku_store_matrix:"Size × store", dashboard_sets:"Set completion", dashboard_set_fill:"Set-completion transfers", dashboard_activity_list:"Activity log" };
+function describe(r){
+  const dt=r.detail||{};
+  if(r.action==="open") return `Opened ${TAB_LABEL[r.name]||r.name}`;
+  if(r.action==="ask") return `Asked: “${dt.question||""}”`;
+  if(r.action==="export") return `Exported ${r.name||"CSV"}${dt.rows!=null?` (${n0(dt.rows)} rows)`:""}`;
+  if(r.action==="load") return `Loaded ${r.name} snapshot`;
+  if(r.action==="read") return `Read ${r.name}`;
+  if(r.action==="query"){ const parts=[]; const a=dt;
+    if(a.d_from||a.d_to) parts.push(`${d(a.d_from)} – ${d(a.d_to)}`);
+    if(a.p_store) parts.push(`store ${a.p_store}`); if(a.p_style) parts.push(`${a.p_style}${a.p_colour?" "+title(a.p_colour):""}`);
+    if(a.p_keys) parts.push(`${Array.isArray(a.p_keys)?a.p_keys.length:a.p_keys.count} style${(Array.isArray(a.p_keys)?a.p_keys.length:a.p_keys.count)===1?"":"s"}`);
+    if(a.p_target_days) parts.push(`${a.p_target_days}d cover`); if(a.p_mode) parts.push(a.p_mode); if(a.since) parts.push(`since ${d(a.since)}`); if(a.p_type) parts.push(a.p_type); if(a.p_bucket) parts.push(a.p_bucket);
+    return `${QUERY_LABEL[r.name]||r.name}${parts.length?" · "+parts.join(" · "):""}`; }
+  return `${r.action} ${r.name||""}`;
+}
+async function loadLogs(){
+  const [a,b]=lgRange(); $("#lgFrom").value=a; $("#lgTo").value=b;
+  $("#lgNote").textContent="Loading…"; $("#lgBody").innerHTML=`<div class="empty">Loading…</div>`;
+  try { S.logs = await rpc("dashboard_activity_list",{d_from:a,d_to:b,p_user:$("#lgUser").value||null,p_action:$("#lgAction").value||null,p_limit:3000}); }
+  catch(e){ $("#lgNote").textContent=""; $("#lgBody").innerHTML=`<div class="empty err">${esc(e.message)}</div>`; return; }
+  const sel=$("#lgUser"); const cur=sel.value; sel.innerHTML=`<option value="">Everyone</option>`+(S.logs.users||[]).map(u=>`<option value="${esc(u.email||"")}">${esc(u.email||"(unknown)")} · ${n0(u.n)}</option>`).join(""); sel.value=cur;
+  renderLogs();
+}
+function renderLogs(){
+  const L=S.logs; if(!L) return; const terms=($("#lgSearch").value||"").toLowerCase().trim();
+  const rows=(L.rows||[]).filter(r=>!terms || (describe(r)+" "+(r.user_email||"")+" "+JSON.stringify(r.detail||{})).toLowerCase().includes(terms));
+  S._lgRows=rows;
+  const users=new Set(rows.map(r=>r.user_email)); const asks=rows.filter(r=>r.action==="ask").length, exps=rows.filter(r=>r.action==="export").length;
+  $("#lgNote").textContent=`${n0(rows.length)} events · ${users.size} people`;
+  const daily=(L.daily||[]).map(x=>({label:d(x.day),a:+x.n,b:0}));
+  const byUser={}; rows.forEach(r=>{ const k=r.user_email||"(unknown)"; (byUser[k] ??= {n:0,last:null,asks:0,exports:0}); byUser[k].n++; if(r.action==="ask") byUser[k].asks++; if(r.action==="export") byUser[k].exports++; if(!byUser[k].last||r.at>byUser[k].last) byUser[k].last=r.at; });
+  const fmtAt = t => new Date(t).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+  $("#lgBody").innerHTML=`
+    <div class="cards">
+      <div class="card"><div class="hero num">${n0(rows.length)}<small>events</small></div><div class="muted">${users.size} people in this period</div></div>
+      <div class="card"><div class="hero num">${n0(asks)}<small>questions asked</small></div><div class="muted">in the Ask tab</div></div>
+      <div class="card"><div class="hero num">${n0(exps)}<small>CSV exports</small></div><div class="muted">files taken out of the dashboard</div></div>
+      <div class="card"><div class="hero num">${n0(rows.filter(r=>r.ok===false).length)}<small>failed requests</small></div><div class="muted">errors users saw</div></div>
+    </div>
+    <div class="grid2" style="margin-top:12px">
+      <div class="chart"><h3>Events per day</h3>${barsSvg(daily,{h:160,stack:false})}</div>
+      <div class="chart"><h3>By person</h3><div class="tw" style="border:0;max-height:220px"><table><thead><tr><th>Person</th><th class="r">Events</th><th class="r">Asks</th><th class="r">Exports</th><th>Last seen</th></tr></thead><tbody>${Object.entries(byUser).sort((x,y)=>y[1].n-x[1].n).map(([u,v])=>`<tr class="click" data-u="${esc(u)}"><td>${esc(u)}</td><td class="r num">${n0(v.n)}</td><td class="r num">${v.asks||"–"}</td><td class="r num">${v.exports||"–"}</td><td class="num muted">${fmtAt(v.last)}</td></tr>`).join("")}</tbody></table></div></div>
+    </div>
+    <div class="tw" style="margin-top:12px"><table><thead><tr><th>When</th><th>Who</th><th>Action</th><th>What</th><th class="r">Took</th></tr></thead><tbody>${
+      rows.slice(0,1500).map(r=>`<tr class="${r.ok===false?"err":""}"><td class="num" style="white-space:nowrap">${fmtAt(r.at)}</td><td>${esc(r.user_email||"(unknown)")}</td><td><span class="chip ${r.action==="export"?"warn":r.action==="ask"?"prod":r.action==="open"?"good":"none"}">${ACTION_LABEL[r.action]||r.action}</span></td><td style="white-space:normal;max-width:620px">${esc(describe(r))}${r.ok===false?' <span class="chip bad">failed</span>':""}</td><td class="r num muted">${r.ms!=null?(r.ms>=1000?(r.ms/1000).toFixed(1)+"s":r.ms+"ms"):""}</td></tr>`).join("") || `<tr><td class="empty" colspan="5">No activity in this period</td></tr>`}</tbody></table></div>${rows.length>1500?`<p class="muted">Showing the latest 1,500 · export has all ${n0(rows.length)}.</p>`:""}`;
+  $("#lgBody").querySelectorAll("tr.click[data-u]").forEach(tr=>tr.onclick=()=>{ $("#lgUser").value=tr.dataset.u==="(unknown)"?"":tr.dataset.u; loadLogs(); });
+}
+$("#lgApply").onclick=loadLogs; ["lgUser","lgAction"].forEach(id=>$("#"+id).addEventListener("change",loadLogs));
+$("#lgPreset").onchange=()=>{ if($("#lgPreset").value!=="custom") loadLogs(); };
+$("#lgSearch").addEventListener("input",renderLogs);
+$("#lgExport").onclick=()=>exportCsv(`mulmul-dashboard-activity-${stamp()}.csv`,[["at","When (UTC)"],["user_email","Who"],["action","Action"],[r=>describe(r),"What"],["name","Name"],[r=>JSON.stringify(r.detail||{}),"Details"],["ms","Took (ms)"],[r=>r.ok===false?"failed":"ok","Result"]],S._lgRows||[]);
+document.querySelector('nav button[data-tab="logs"]').addEventListener("click", () => { if(!S.logs) loadLogs(); });
 document.querySelector('nav button[data-tab="dist"]').addEventListener("click", () => { if(!S.dist) loadDist(); });
 document.querySelector('nav button[data-tab="inwards"]').addEventListener("click", () => { if(!S.inwards) { const [a,b]=inRange(); $("#inFrom").value=a; $("#inTo").value=b; loadInwards(); } });
 
@@ -1329,7 +1410,7 @@ $("#agExport").onclick = () => AG._export && exportCsv(`mulmul-stock-aging-${sta
 document.querySelector('nav button[data-tab="aging"]').addEventListener("click", loadAging);
 
 // ---------- tabs ----------
-document.querySelectorAll("nav button").forEach(b => b.onclick = () => { document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x===b)); document.querySelectorAll("main section").forEach(s=>s.classList.toggle("on",s.id===b.dataset.tab)); location.hash=b.dataset.tab; });
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => { const was=b.classList.contains("on"); document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x===b)); document.querySelectorAll("main section").forEach(s=>s.classList.toggle("on",s.id===b.dataset.tab)); location.hash=b.dataset.tab; if(!was) logEv("open", b.dataset.tab, null); });
 function goHash(){ const b=document.querySelector(`nav button[data-tab="${location.hash.slice(1)}"]`); if(b && !b.classList.contains("on")) b.click(); }
 window.addEventListener("hashchange", goHash); goHash();
 // ---------- sign-in gate ----------
