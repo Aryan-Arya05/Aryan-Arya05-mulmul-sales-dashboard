@@ -387,13 +387,13 @@ svg text{font-family:var(--sans);font-size:11px;fill:var(--muted)}
     <div class="filters">
       <input type="search" id="spSearch" placeholder="Set, style or code: Zariya, RLW2604" style="min-width:240px">
       <div class="msel" id="spCat" data-label="All categories"></div>
-      <select id="spView"><option value="live">Sets with stock or sales</option><option value="set">All sets</option><option value="nodup">Sets without a dupatta</option><option value="nopant">Kurtas without a pant</option><option value="contrast">Contrast / guessed pairings</option><option value="pant only">Pants with no kurta</option><option value="dupatta only">Dupattas with no set</option></select>
+      <select id="spView"><option value="live">Sets with stock or sales</option><option value="set">All sets</option><option value="nodup">Sets without a dupatta</option><option value="nopant">Kurtas without a pant</option><option value="contrast">Rule-paired contrasts (not in sheet)</option><option value="pant only">Pants with no kurta</option><option value="dupatta only">Dupattas with no set</option></select>
       <span class="right muted" id="spNote"></span>
       <button class="btn" id="spExport" type="button">Export CSV</button>
     </div>
     <div class="cards" id="spCards"></div>
     <div class="tw" style="margin-top:12px"><table id="spTable"><tbody><tr><td class="empty">Loading…</td></tr></tbody></table></div>
-    <p class="muted" style="font-size:12px">How pieces are paired: same first word of the name and same digits in the style code (Zivae Kurta <span class="num">SCUPSL2601</span> + Zivae Pant <span class="num">SCUPP2601</span>), same colour first; if the pant only exists in another colour it is paired as a contrast and marked. Share a pairing sheet to override any of these.</p>
+    <p class="muted" style="font-size:12px">How pieces are paired: the team's Pairing sheet (parent set → child kurta / pant / dupatta) wins wherever a set is listed in it — marked <i>pairing sheet</i>. Sets not in the sheet are paired by rule: same first word of the name and same digits in the style code (Zivae Kurta <span class="num">SCUPSL2601</span> + Zivae Pant <span class="num">SCUPP2601</span>), same colour first; a pant that only exists in another colour is paired as a contrast and marked. To update, replace <span class="num">data/set_pairs_sheet.csv</span> in the stock-lookup repo — it reloads on push.</p>
   </section>
   <section id="logs">
     <h2>Activity log <small>who did what on this dashboard, and when — every view opened, query run, export taken and question asked</small></h2>
@@ -1384,7 +1384,7 @@ function renderSets(){
     <div class="card"><div class="hero num">${n0(liveSets.filter(r=>r.pair_basis&&r.pair_basis!=="same colour"&&r.pair_basis!=="manual").length)}<small>contrast / guessed</small></div><div class="muted">pant in a different colour — worth a check</div></div>
     <div class="card"><div class="hero num">${n0(all.filter(r=>r.kind==="pant only"&&live(r)).length + all.filter(r=>r.kind==="dupatta only"&&live(r)).length)}<small>pieces with no partner</small></div><div class="muted">${n0(all.filter(r=>r.kind==="pant only"&&live(r)).length)} pants, ${n0(all.filter(r=>r.kind==="dupatta only"&&live(r)).length)} dupattas, in stock or selling</div></div>`;
   const piece=(name,code,colour,wh,st,s30)=> name ? `<b>${esc(name)}</b> <span class="muted">${esc(title(colour))}</span><br><span class="muted num" style="font-size:11px">${esc(code)} · WH ${n0(wh||0)} · stores ${n0(st||0)} · 30d ${n0(s30||0)}</span>` : `<span class="muted">—</span>`;
-  const basis = r => !r.pair_basis ? "" : r.pair_basis==="same colour" ? `<span class="muted">same colour</span>` : r.pair_basis==="manual" ? `<span class="good">manual</span>` : `<span class="err">${esc(r.pair_basis)}</span>`;
+  const basis = r => !r.pair_basis ? "" : r.pair_basis==="same colour" ? `<span class="muted">same colour</span>` : r.pair_basis==="manual" ? `<span class="good">pairing sheet</span>` : `<span class="err">${esc(r.pair_basis)}</span>`;
   $("#spTable").innerHTML=`<thead><tr><th>Set</th><th>Kurta / top</th><th>Pant / bottom</th><th>Dupatta</th><th>Pairing</th><th class="r" title="min of kurta and pant: warehouse + stores">Complete sets</th><th class="r">Launched</th></tr></thead><tbody>`+
     (rows.length ? rows.slice(0,500).map(r=>{ const comp = r.bottom_code && r.top_code ? Math.min((r.top_wh||0)+(r.top_store||0),(r.bottom_wh||0)+(r.bottom_store||0)) : null;
       return `<tr><td><b>${esc(title(r.set_key.split("-")[0]))}</b> <span class="muted num">${esc(r.set_key.split("-")[1])}</span>${r.kind!=="set"?`<br><span class="err" style="font-size:11px">${esc(r.kind)}</span>`:""}</td>
