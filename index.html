@@ -3,30 +3,36 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1c2452">
+<meta name="theme-color" content="#282828">
 <title>Mulmul Sales & Replenishment</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700&family=JetBrains+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap">
+<script>
+/* Light or dark, if this person chose one with the Theme button; otherwise the page follows the device. */
+(function(){try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}})();
+</script>
 <style>
 :root{
-  --bg:#f5f5f2; --card:#ffffff; --fg:#191c28; --muted:#676d7e; --line:#e4e4de; --soft:#eeeee9; --soft2:#f7f7f4;
-  --rail:#1c2452; --rail-fg:#e9ecf7; --rail-muted:#9aa3c7; --rail-on:#2b356b; --accent:#1c2452; --accent-fg:#fff; --mark:#e3a008;
+  /* The standard look shared with Ads Control and Threads: charcoal on warm neutrals, Poppins, sand marker. */
+  --bg:#f5f5f5; --card:#ffffff; --fg:#282828; --muted:#6b6b6b; --line:#dfdfdf; --soft:#f5f1ec; --soft2:#faf8f5;
+  --rail:#282828; --rail-fg:#ffffff; --rail-muted:#c9c9c9; --rail-on:#3d3d3d; --accent:#282828; --accent-fg:#fff; --mark:#e9dcc8;
   --online:#3451b2; --store:#d06b2c; --s3:#1baf7a; --s4:#e3a008; --s5:#d9578f; --s6:#6250d6;
-  --good:#1d7a4a; --good-bg:#e4f3ea; --warn:#8a5a00; --warn-bg:#fbefd2; --bad:#b3261e; --bad-bg:#fbe6e4; --none:#8a8f9c; --none-bg:#ecece8;
-  --sans:"Manrope",system-ui,-apple-system,"Segoe UI",sans-serif; --mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+  --good:#12734a; --good-bg:#dff3e8; --warn:#8a5a00; --warn-bg:#fbefd2; --bad:#a8281f; --bad-bg:#fbe2df; --none:#8a8f9c; --none-bg:#ecece8;
+  --sans:"Poppins","Segoe UI",system-ui,sans-serif; --mono:"Poppins","Segoe UI",system-ui,sans-serif;
   --r:12px; --r2:8px; --rail-w:224px;
 }
-@media (prefers-color-scheme:dark){:root{--bg:#121419;--card:#1a1d25;--fg:#eceef4;--muted:#9aa0b0;--line:#2a2e39;--soft:#22262f;--soft2:#1e212a;
-  --rail:#0f1430;--rail-fg:#e9ecf7;--rail-muted:#8b94bd;--rail-on:#222a5a;--accent:#c9d4f5;--accent-fg:#121419;
-  --online:#5b78e0;--store:#e07a3f;--good:#6fd49a;--good-bg:#16301f;--warn:#f0c15a;--warn-bg:#3a2d10;--bad:#f28b85;--bad-bg:#3d1c1a;--none-bg:#262932}}
+/* Dark: follows the device unless the person picked Light or Dark with the Theme button. */
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121212;--card:#1c1c1c;--fg:#f2f2f2;--muted:#a3a3a3;--line:#333333;--soft:#2a2a2a;--soft2:#222222;--rail:#0b0b0b;--rail-fg:#ffffff;--rail-muted:#c9c9c9;--rail-on:#2a2a2a;--accent:#f2f2f2;--accent-fg:#1c1c1c;--online:#5b78e0;--store:#e07a3f;--good:#6fdca6;--good-bg:#123a2a;--warn:#f2c56b;--warn-bg:#40300c;--bad:#ff9a90;--bad-bg:#4a1a16;--none-bg:#2a2a2a}}
+:root[data-theme="dark"]{--bg:#121212;--card:#1c1c1c;--fg:#f2f2f2;--muted:#a3a3a3;--line:#333333;--soft:#2a2a2a;--soft2:#222222;--rail:#0b0b0b;--rail-fg:#ffffff;--rail-muted:#c9c9c9;--rail-on:#2a2a2a;--accent:#f2f2f2;--accent-fg:#1c1c1c;--online:#5b78e0;--store:#e07a3f;--good:#6fdca6;--good-bg:#123a2a;--warn:#f2c56b;--warn-bg:#40300c;--bad:#ff9a90;--bad-bg:#4a1a16;--none-bg:#2a2a2a}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--fg);font:13.5px/1.45 var(--sans);-webkit-font-smoothing:antialiased;font-feature-settings:"tnum" 1,"ss01" 1}
 a{color:inherit}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer}
-:focus-visible{outline:2px solid var(--mark);outline-offset:2px}
+:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+header :focus-visible{outline-color:var(--mark)}
 .num{font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .code,.num.muted,td .num{font-family:var(--mono);font-size:11.5px;letter-spacing:0}
 
@@ -97,7 +103,8 @@ h2 small{display:block;color:var(--muted);font-weight:500;font-size:13px;letter-
 .chip{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:600;white-space:nowrap}
 .chip.good{background:var(--good-bg);color:var(--good)}.chip.bad{background:var(--bad-bg);color:var(--bad)}.chip.warn{background:var(--warn-bg);color:var(--warn)}.chip.none{background:var(--none-bg);color:var(--none)}
 .chip.prod{background:#ece6f7;color:#5b3a8c}.chip.transit{background:#e0f0f6;color:#0b6e8f}
-@media (prefers-color-scheme:dark){.chip.prod{background:#2b2240;color:#c8aef0}.chip.transit{background:#10303d;color:#7fcbe8}}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .chip.prod{background:#2b2240;color:#c8aef0}:root:not([data-theme="light"]) .chip.transit{background:#10303d;color:#7fcbe8}}
+:root[data-theme="dark"] .chip.prod{background:#2b2240;color:#c8aef0}:root[data-theme="dark"] .chip.transit{background:#10303d;color:#7fcbe8}
 
 /* ---- tables ---- */
 .tw{overflow:auto;border-radius:var(--r);border:1px solid var(--line);background:var(--card);max-height:calc(100vh - 120px)}
@@ -254,6 +261,7 @@ svg text{font-family:var(--sans);font-size:11px;fill:var(--muted)}
   </nav>
   <div class="fresh" id="fresh"></div>
   <div class="whoami"><span id="who"></span><button type="button" id="whoOut">Sign out</button></div>
+  <div class="whoami"><span>Theme</span><button type="button" id="themeToggle">Auto</button></div>
 </div></header>
 <main>
   <section id="overview" class="on">
@@ -441,6 +449,13 @@ svg text{font-family:var(--sans);font-size:11px;fill:var(--muted)}
 <div class="tip" id="tip"></div>
 
 <script src="vendor/supabase.js?v=2.119.0"></script>
+<script>
+/* Theme button: Auto follows the device; Light and Dark are remembered on this device. */
+(function(){var b=document.getElementById("themeToggle");if(!b)return;var ORDER=["auto","light","dark"],NAME={auto:"Auto",light:"Light",dark:"Dark"};
+  function cur(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}return t==="light"||t==="dark"?t:"auto"}
+  b.textContent=NAME[cur()];b.setAttribute("aria-label","Change theme. Current: "+NAME[cur()]);
+  b.addEventListener("click",function(){var n=ORDER[(ORDER.indexOf(cur())+1)%3];try{if(n==="auto")localStorage.removeItem("theme");else localStorage.setItem("theme",n)}catch(e){}location.reload()})})();
+</script>
 <script>
 const SUPABASE_URL = "https://idhtjxirqvaensqhozdc.supabase.co";
 const DASH_URL = `${SUPABASE_URL}/functions/v1/dash`;
