@@ -1589,6 +1589,8 @@ async function enter(session){
   if(!r.ok) return showGate("signin", r.status === 401 ? "" : "Could not check your access. Try again in a minute.");
   if(started) return;
   started = true; $("#gate").hidden = true; $("#who").textContent = session.user.email || "";
+  // Usage tracking: record one open per browser session, so founders and admins can see which apps are used.
+  try { if (sessionStorage.getItem("mm_open") !== session.user.id) { sessionStorage.setItem("mm_open", session.user.id); sb.rpc("log_app_open", { p_app: "sales" }).then(() => {}, () => {}); } } catch (e) {}
   if(location.hash.includes("access_token")) history.replaceState(null, "", location.pathname);
   load().catch(e => { $("#launchCards").innerHTML = `<div class="empty err">${esc(e.message)}</div>`; });
 }
