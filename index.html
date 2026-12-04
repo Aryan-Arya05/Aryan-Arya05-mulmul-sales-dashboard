@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-app="sales">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -7,7 +7,7 @@
 <title>Mulmul Sales & Replenishment</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
 <script>
 /* Light or dark, if this person chose one with the Theme button; otherwise the page follows the device. */
 (function(){try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}})();
@@ -43,6 +43,12 @@ header{position:fixed;left:0;top:0;bottom:0;width:var(--rail-w);background:var(-
 .brand small{color:var(--rail-muted);font-weight:500;font-size:11.5px;letter-spacing:.01em}
 .brand:before{content:"";display:block;width:26px;height:4px;border-radius:2px;background:var(--mark);margin-bottom:10px}
 nav{display:flex;flex-direction:column;gap:2px;padding:0;background:none;border-radius:0;overflow:auto}
+/* The menu is in labelled groups that fold. On a phone the groups are flattened into the scrolling strip. */
+.navg{display:flex;flex-direction:column;gap:2px;margin-top:6px}
+.navg>summary{display:flex;align-items:center;list-style:none;cursor:pointer;font-size:11.5px;font-weight:600;color:var(--rail-muted);padding:9px 10px 5px}
+.navg>summary::-webkit-details-marker{display:none}
+.navg>summary:after{content:"";margin-left:auto;width:6px;height:6px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+.navg[open]>summary:after{transform:rotate(45deg)}
 nav button{display:flex;align-items:center;gap:10px;border:0;background:transparent;padding:9px 10px;border-radius:var(--r2);color:var(--rail-muted);font-weight:600;font-size:13.5px;text-align:left;transition:background .12s,color .12s}
 nav button svg{width:17px;height:17px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;opacity:.9}
 nav button:hover{background:rgba(255,255,255,.06);color:var(--rail-fg)}
@@ -178,6 +184,7 @@ svg text{font-family:var(--sans);font-size:11px;fill:var(--muted)}
   nav{flex-direction:row;overflow-x:auto;gap:2px;flex:1 1 100%;order:3;scrollbar-width:none;-webkit-overflow-scrolling:touch;margin:0 -10px;padding:0 10px 2px;scroll-snap-type:x proximity}
   nav::-webkit-scrollbar{display:none}
   nav button{padding:7px 11px;font-size:12.5px;white-space:nowrap;flex:none;scroll-snap-align:start}
+  .navg{display:contents}.navg>summary{display:none}.navg:not([open])>button{display:flex}
   .fresh{display:none}
   .whoami{margin-left:auto;padding:0}.whoami span{display:none}
   main{margin-left:0;padding:14px 12px 32px}
@@ -226,6 +233,8 @@ svg text{font-family:var(--sans);font-size:11px;fill:var(--muted)}
 #gate .or{text-align:center;font-size:12px;color:var(--muted);margin:12px 0 0}
 #gate .msg{font-size:13px;margin-top:12px;min-height:18px;color:#b3261e}
 </style>
+<!-- The shared Mulmul look: colours, typeface, frosted panels. Kept in one file so it is changed once for every app. -->
+<link rel="stylesheet" href="https://home.mulmul.co/theme.css">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
 </head>
@@ -250,18 +259,24 @@ svg text{font-family:var(--sans);font-size:11px;fill:var(--muted)}
   <div class="brand">Mulmul <small>Sales · Replenishment · Production</small></div>
   <nav>
     <button data-tab="overview" class="on">Overview</button>
-    <button data-tab="repl">Replenishment</button>
-    <button data-tab="forecast">Forecast</button>
-    <button data-tab="products">Products</button>
-    <button data-tab="attr">Attributes</button>
-    <button data-tab="prod">Production</button>
-    <button data-tab="inwards">Inwards</button>
-    <button data-tab="dist">Distribution</button>
-    <button data-tab="stores">Stores</button>
-    <button data-tab="sets">Sets</button>
-    <button data-tab="aging">Aging</button>
-    <button data-tab="ask">Ask</button>
-    <button data-tab="logs">Logs</button>
+    <details class="navg" open><summary>Selling</summary>
+      <button data-tab="products">Products</button>
+      <button data-tab="attr">Attributes</button>
+      <button data-tab="sets">Sets</button>
+      <button data-tab="stores">Stores</button>
+      <button data-tab="dist">Distribution</button>
+    </details>
+    <details class="navg" open><summary>Stock and supply</summary>
+      <button data-tab="repl">Replenishment</button>
+      <button data-tab="forecast">Forecast</button>
+      <button data-tab="aging">Aging</button>
+      <button data-tab="inwards">Inwards</button>
+      <button data-tab="prod">Production</button>
+    </details>
+    <details class="navg" open><summary>Tools</summary>
+      <button data-tab="ask">Ask</button>
+      <button data-tab="logs">Logs</button>
+    </details>
   </nav>
   <div class="fresh" id="fresh"></div>
   <div class="whoami"><span>All apps</span><a class="home" href="https://home.mulmul.co/" title="Mulmul Home: all apps"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>Home</a></div>
