@@ -59,6 +59,7 @@ nav button.on svg{opacity:1}
 
 main{margin-left:var(--rail-w);padding:22px 28px 40px;max-width:1480px}
 section{display:none}section.on{display:block;animation:in .18s ease-out}
+tr.sub td{background:var(--soft2);font-size:12px}
 @keyframes in{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){section.on{animation:none}}
 h2{font-size:21px;margin:0 0 14px;font-weight:700;letter-spacing:-.02em;line-height:1.2}
@@ -381,6 +382,7 @@ svg text{font-family:var(--sans);font-size:11px;fill:var(--muted)}
       <div class="msel" id="dsCat" data-label="All categories"></div>
       <select id="dsView"><option value="need">Stores short of stock</option><option value="wh">Warehouse has stock</option><option value="surplus">Stock idle at stores</option><option value="launch">New launches (no store sales yet)</option><option value="all">Everything</option></select>
       <label class="muted">Target cover <input type="number" id="dsDays" value="28" min="7" max="120" style="width:64px"> days</label>
+      <label class="muted" title="a kurta, its pant and dupatta are planned together: every piece is brought up to the kurta's rate of sale at each store, so stores receive matched sizes"><input type="checkbox" id="dsSets" checked> Plan as sets</label>
       <select id="dsMode"><option value="all">All moves</option><option value="wh">Warehouse → store only</option><option value="store">Store → store only</option><option value="launch">New-launch split only</option></select>
       <button class="btn" id="dsPlanSel" type="button">Plan selected</button>
       <button class="btn" id="dsPlanTop" type="button">Plan top 40</button>
@@ -1036,18 +1038,34 @@ function renderDist(){
     <div class="card"><div class="hero num ${tot.need>0?"err":""}">${n0(tot.need)}<small>pcs stores are short</small></div><div class="muted">${tot.short} styles with at least one store under 28 days of cover</div></div>
     <div class="card"><div class="hero num">${n0(tot.sur)}<small>pcs idle at stores</small></div><div class="muted">in stores where the style hasn't sold in 30+ days</div></div>
     <div class="card"><div class="hero num">${n0(tot.launch)}<small>new launches to split</small></div><div class="muted">warehouse stock, no store sales yet</div></div>`;
-  const chk = r => `<input type="checkbox" class="dsck" data-k="${esc(dsKey(r))}" ${S.dsSel.has(dsKey(r))?"checked":""}>`;
+  const chk = (k) => `<input type="checkbox" class="dsck" data-k="${esc(k)}" ${S.dsSel.has(k)?"checked":""}>`;
+  const asSets = $("#dsSets").checked;
+  // group the filtered rows into sets (kurta + pant + dupatta) and singles
+  const roleOrd = {top:0,bottom:1,dupatta:2};
+  const groups=[]; const byId={};
+  rows.forEach(r=>{ if(asSets && r.set_id){ if(!byId[r.set_id]){ byId[r.set_id]={set:true,id:r.set_id,label:r.set_label,members:[]}; groups.push(byId[r.set_id]); } byId[r.set_id].members.push(r); } else groups.push({set:false,r}); });
+  groups.forEach(g=>{ if(!g.set) return; g.members.sort((a,b)=>roleOrd[a.set_role]-roleOrd[b.set_role]);
+    const top=g.members.find(m=>m.set_role==="top")||g.members[0]; g.top=top; g.key=dsKey(top);
+    g.need=g.members.reduce((t,m)=>t+ +m.total_need,0); g.idle=g.members.reduce((t,m)=>t+ +m.total_surplus,0); g.transit=g.members.reduce((t,m)=>t+ +m.in_transit,0);
+    g.wh=Math.min(...g.members.map(m=>+m.wh_avail)); g.st=Math.min(...g.members.map(m=>+m.store_on_hand)); g.short=Math.max(...g.members.map(m=>+m.stores_short||0)); });
+  const nSets=groups.filter(g=>g.set).length, nSingle=groups.length-nSets;
+  if(asSets) $("#dsNote").textContent = `${nSets} sets + ${nSingle} single styles (${rows.length} style-colours) · stock as of ${S.distAsOf? new Date(S.distAsOf).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"—"} · cover target 28d`;
+  S._dsKeys = groups.map(g=>g.set?g.key:dsKey(g.r));
+  const single = (r, sub) => `<tr class="click${sub?" sub":""}" data-k="${esc(dsKey(r))}"><td onclick="event.stopPropagation()">${sub?"":chk(dsKey(r))}</td><td style="${sub?"padding-left:28px":""}">${sub?`<span class="muted" style="font-size:11px">${esc(r.set_role==="top"?"kurta / top":r.set_role==="bottom"?"pant / bottom":"dupatta")}</span><br>`:""}<b>${esc(r.product_name||"")}</b><br><span class="muted num" style="font-size:11px">${esc(r.style_code)}</span></td><td>${esc(title(r.colour))}</td><td class="muted">${esc(r.category||"")}</td><td class="num">${r.launch_date?d(r.launch_date):"<span class='muted'>no sales</span>"}</td><td class="r num"><b>${n0(r.wh_avail)}</b></td><td class="r num">${n0(r.store_on_hand)}</td><td class="r num muted">${n0(r.in_transit)}</td><td class="r num">${n0(r.sold_30)}</td><td class="r num muted">${r.stores_selling} / ${r.stores_stocked}</td><td class="r num">${r.stores_short||"–"}</td><td class="r num ${r.total_need>0?"err":""}"><b>${n0(r.total_need)}</b></td><td class="r num">${r.total_surplus?n0(r.total_surplus):"–"}</td></tr>`;
+  const setRow = g => `<tr class="click grp" data-k="${esc(g.key)}" title="click to plan the whole set"><td onclick="event.stopPropagation()">${chk(g.key)}</td><td><b>${esc(g.label)}</b> <span class="chip good" style="font-size:10px;padding:1px 6px">set</span><br><span class="muted" style="font-size:11px">${esc(g.members.map(m=>m.product_name).join(" + "))}</span></td><td>${esc(title(g.top.colour))}</td><td class="muted">${g.members.length===3?"3-pc":"2-pc"} set</td><td class="num">${g.top.launch_date?d(g.top.launch_date):"<span class='muted'>no sales</span>"}</td><td class="r num" title="complete sets at warehouse (lowest piece)"><b>${n0(g.wh)}</b></td><td class="r num" title="complete sets at stores (lowest piece)">${n0(g.st)}</td><td class="r num muted">${n0(g.transit)}</td><td class="r num">${n0(g.top.sold_30)}</td><td class="r num muted">${g.top.stores_selling} / ${g.top.stores_stocked}</td><td class="r num">${g.short||"–"}</td><td class="r num ${g.need>0?"err":""}" title="pieces short across all parts"><b>${n0(g.need)}</b></td><td class="r num">${g.idle?n0(g.idle):"–"}</td></tr>`;
+  let shown=0; const out=[];
+  for(const g of groups){ if(shown>=600) break; if(g.set){ out.push(setRow(g)); g.members.forEach(m=>out.push(single(m,true))); shown+=g.members.length; } else { out.push(single(g.r,false)); shown++; } }
   $("#dsTable").innerHTML = `<thead><tr><th><input type="checkbox" id="dsAll" title="select all shown"></th><th>Style</th><th>Colour</th><th>Category</th><th>Launched</th><th class="r" title="Noida + Chhatarpur physical stock">Warehouse</th><th class="r">At stores</th><th class="r">In transit</th><th class="r">Sold 30d</th><th class="r" title="stores that have sold it / stores holding it">Selling / stocked</th><th class="r" title="stores below the cover target">Stores short</th><th class="r" title="units needed to bring every selling store to target cover">Need</th><th class="r" title="units sitting in stores where it isn't selling">Idle</th></tr></thead><tbody>` +
-    (rows.length ? rows.slice(0,600).map(r=>`<tr class="click" data-k="${esc(dsKey(r))}"><td onclick="event.stopPropagation()">${chk(r)}</td><td><b>${esc(r.product_name||"")}</b><br><span class="muted num" style="font-size:11px">${esc(r.style_code)}</span></td><td>${esc(title(r.colour))}</td><td class="muted">${esc(r.category||"")}</td><td class="num">${r.launch_date?d(r.launch_date):"<span class='muted'>no sales</span>"}</td><td class="r num"><b>${n0(r.wh_avail)}</b></td><td class="r num">${n0(r.store_on_hand)}</td><td class="r num muted">${n0(r.in_transit)}</td><td class="r num">${n0(r.sold_30)}</td><td class="r num muted">${r.stores_selling} / ${r.stores_stocked}</td><td class="r num">${r.stores_short||"–"}</td><td class="r num ${r.total_need>0?"err":""}"><b>${n0(r.total_need)}</b></td><td class="r num">${r.total_surplus?n0(r.total_surplus):"–"}</td></tr>`).join("") : `<tr><td class="empty" colspan="13">Nothing matches</td></tr>`) + `</tbody>` + (rows.length>600?`<tfoot><tr><td colspan="13" class="muted">Showing 600 of ${rows.length} — narrow the search</td></tr></tfoot>`:"");
+    (rows.length ? out.join("") : `<tr><td class="empty" colspan="13">Nothing matches</td></tr>`) + `</tbody>` + (rows.length>600?`<tfoot><tr><td colspan="13" class="muted">Showing 600 of ${rows.length} — narrow the search</td></tr></tfoot>`:"");
   $("#dsTable").querySelectorAll("tr.click").forEach(tr => tr.onclick = () => openDistPlan([tr.dataset.k]));
   $("#dsTable").querySelectorAll(".dsck").forEach(c => c.onchange = () => { c.checked ? S.dsSel.add(c.dataset.k) : S.dsSel.delete(c.dataset.k); $("#dsPlanSel").textContent = `Plan selected (${S.dsSel.size})`; });
-  $("#dsAll").onchange = e => { rows.slice(0,600).forEach(r => e.target.checked ? S.dsSel.add(dsKey(r)) : S.dsSel.delete(dsKey(r))); renderDist(); };
+  $("#dsAll").onchange = e => { (S._dsKeys||[]).slice(0,600).forEach(k => e.target.checked ? S.dsSel.add(k) : S.dsSel.delete(k)); renderDist(); };
   $("#dsPlanSel").textContent = `Plan selected (${S.dsSel.size})`;
 }
-["dsSearch","dsCat","dsView"].forEach(id => $("#"+id).addEventListener("input", renderDist));
+["dsSearch","dsCat","dsView","dsSets"].forEach(id => $("#"+id).addEventListener("input", renderDist));
 $("#dsPlanSel").onclick = () => S.dsSel.size ? openDistPlan([...S.dsSel].slice(0,120)) : alert("Tick one or more styles first");
-$("#dsPlanTop").onclick = () => openDistPlan((S._dsRows||[]).slice(0,40).map(dsKey));
-$("#dsExport").onclick = () => exportCsv(`mulmul-distribution-overview-${stamp()}.csv`, [["product_name","Style"],["style_code","Style code"],[r=>title(r.colour),"Colour"],["category","Category"],["launch_date","Launched"],["wh_avail","Warehouse"],["store_on_hand","At stores"],["in_transit","In transit"],["sold_30","Sold 30d"],["stores_selling","Stores selling"],["stores_stocked","Stores stocked"],["stores_short","Stores short"],["total_need","Need"],["total_surplus","Idle"]], S._dsRows||[]);
+$("#dsPlanTop").onclick = () => openDistPlan((S._dsKeys||(S._dsRows||[]).map(dsKey)).slice(0,40));
+$("#dsExport").onclick = () => exportCsv(`mulmul-distribution-overview-${stamp()}.csv`, [[r=>r.set_label||"","Set"],[r=>r.set_role||"","Set part"],["product_name","Style"],["style_code","Style code"],[r=>title(r.colour),"Colour"],["category","Category"],["launch_date","Launched"],["wh_avail","Warehouse"],["store_on_hand","At stores"],["in_transit","In transit"],["sold_30","Sold 30d"],["stores_selling","Stores selling"],["stores_stocked","Stores stocked"],["stores_short","Stores short"],["total_need","Need"],["total_surplus","Idle"]], S._dsRows||[]);
 
 
 // ---------- transfer-plan helpers: why text, export columns ----------
@@ -1060,26 +1078,27 @@ function whyText(m, days){
     return `${m.from_name}: ${m.from_on_hand||0} on hand, ${idle} → ${m.to_name}: sells ${m.to_style_rate}/day, ${has}, short ${m.to_need} for ${days}d`;
   }
   if(m.mode==="launch") return `${m.reason} · ${m.to_name} has ${has}`;
+  if(m.set_driven) return `${m.to_name} sells the kurta at ${m.to_style_rate}/day (${sz}) → set needs ${m.to_target_qty} for ${days}d, this piece: ${has} → short ${m.to_need}`;
   return `${m.to_name} sells ${m.to_style_rate}/day (${m.to_style_sold} in ${m.to_days_selling}d; ${sz}) → needs ${m.to_target_qty} for ${days}d, ${has} → short ${m.to_need}`;
 }
 function planCols(days){
-  return [["from_code","From"],["from_name","From name"],["to_code","To"],["to_name","To name"],["sku","SKU"],["style_code","Style code"],["product_name","Style"],[m=>title(m.colour),"Colour"],[m=>szTxt(m.size),"Size"],["qty","Qty"],["mrp","MRP"],
+  return [[m=>m.set_label||"","Set"],[m=>m.set_id?(m.set_role==="top"?"kurta":m.set_role==="bottom"?"pant":"dupatta"):"single","Set part"],["from_code","From"],["from_name","From name"],["to_code","To"],["to_name","To name"],["sku","SKU"],["style_code","Style code"],["product_name","Style"],[m=>title(m.colour),"Colour"],[m=>szTxt(m.size),"Size"],["qty","Qty"],["mrp","MRP"],
     [m=>m.mode==="wh"?"Warehouse → store":m.mode==="store"?"Store → store":"New launch","Type"],
     ["to_style_rate","Dest sells/day (style, since launch)"],["to_style_sold","Dest sold since launch"],["to_days_selling","Dest days since launch"],["to_style_sold_30","Dest sold 30d"],["size_share_pct","Size share %"],["to_sku_rate","Dest sells/day (this SKU)"],
     [()=>days,"Cover target days"],["to_target_qty","Dest target qty"],["to_on_hand","Dest on hand"],["to_in_transit","Dest in transit"],["to_cover_days","Dest cover days now"],["to_need","Dest short by"],["wh_avail","Warehouse avail"],
     ["from_on_hand","Source on hand"],["from_style_sold","Source sold since launch"],["from_last_sale","Source last sale"],["from_days_since_sale","Source days since sale"],["from_days_stocked","Source days stocked"],["from_idle","Source idle qty"],
     [m=>whyText(m,days),"Why"]];
 }
-const planExplainer = days => `<p class="muted" style="font-size:12px;margin:10px 0 0"><b>How this is worked out.</b> For each store, rate of sale = units sold of the style at that store since launch ÷ days since launch. Need per size = rate × that size's share of the style's sales × ${days} days, minus stock on hand and in transit. Warehouse stock goes first, split in proportion to need (never more than the store needs). What's still short is pulled from stores holding the size that have not sold the style in 30+ days (3+ weeks after launch, same city first). New launches with no store sales are split by each store's share of the category's last-90-day sales. Stores where stock has not landed yet are never counted as "not selling".</p>`;
+const planExplainer = days => `<p class="muted" style="font-size:12px;margin:10px 0 0"><b>How this is worked out.</b> A kurta, its pant and dupatta are planned as one set: the kurta's rate of sale at each store sets the target per size, and every piece is brought up to that target, so a store receives matched sizes (the dupatta is free-size, so its target is the kurta's total). For each store, rate of sale = units sold of the style at that store since launch ÷ days since launch. Need per size = rate × that size's share of the style's sales × ${days} days, minus stock on hand and in transit. Warehouse stock goes first, split in proportion to need (never more than the store needs). What's still short is pulled from stores holding the size that have not sold the style in 30+ days (3+ weeks after launch, same city first). New launches with no store sales are split by each store's share of the category's last-90-day sales. Stores where stock has not landed yet are never counted as "not selling".</p>`;
 
 $("#dsExportMoves").onclick = async () => {
   const rows=(S._dsRows||[]); if(!rows.length) return alert("Nothing in the table to plan");
-  const keys=rows.slice(0,400).map(dsKey), days=Math.max(7,Math.min(120,+$("#dsDays").value||28)), mode=$("#dsMode").value, b=$("#dsExportMoves");
+  const keys=(S._dsKeys||rows.map(dsKey)).slice(0,400), days=Math.max(7,Math.min(120,+$("#dsDays").value||28)), mode=$("#dsMode").value, b=$("#dsExportMoves"), asSets=$("#dsSets").checked;
   b.disabled=true; const all=[]; let as_of=null;
   try {
     for(let i=0;i<keys.length;i+=60){
       b.textContent=`Planning ${Math.min(i+60,keys.length)}/${keys.length}…`;
-      const plan = await rpc("dashboard_dist_plan",{p_keys:keys.slice(i,i+60),p_target_days:days,p_mode:mode});
+      const plan = await rpc("dashboard_dist_plan",{p_keys:keys.slice(i,i+60),p_target_days:days,p_mode:mode,p_as_sets:asSets});
       all.push(...(plan.moves||[])); as_of = plan.stock_as_of||as_of;
     }
     if(!all.length){ alert(`Nothing to move for these ${keys.length} styles at ${days}-day cover.`); return; }
@@ -1091,8 +1110,8 @@ $("#dsExportMoves").onclick = async () => {
 
 async function openDistPlan(keys){
   const P=$("#dsPlan"); P.style.display="block"; P.innerHTML=`<div class="card"><span class="muted">Planning ${keys.length} style-colour${keys.length>1?"s":""}…</span></div>`; P.scrollIntoView({behavior:"smooth",block:"start"});
-  const days=Math.max(7,Math.min(120,+$("#dsDays").value||28)), mode=$("#dsMode").value;
-  let plan; try { plan = await rpc("dashboard_dist_plan",{p_keys:keys,p_target_days:days,p_mode:mode}); } catch(e){ P.innerHTML=`<div class="card err">${esc(e.message)}</div>`; return; }
+  const days=Math.max(7,Math.min(120,+$("#dsDays").value||28)), mode=$("#dsMode").value, asSets=$("#dsSets").checked;
+  let plan; try { plan = await rpc("dashboard_dist_plan",{p_keys:keys,p_target_days:days,p_mode:mode,p_as_sets:asSets}); } catch(e){ P.innerHTML=`<div class="card err">${esc(e.message)}</div>`; return; }
   S.distPlan = plan; S.distPlanKeys = keys;
   const mv=plan.moves||[], hl=plan.health||[];
   const u = m => mv.filter(x=>x.mode===m).reduce((t,x)=>t+x.qty,0);
@@ -1100,13 +1119,13 @@ async function openDistPlan(keys){
   const dests=Object.values(byTo).sort((a,b)=>(b.wh+b.s2s+b.launch)-(a.wh+a.s2s+a.launch));
   const byFrom={}; mv.filter(m=>m.mode==="store").forEach(m=>{ byFrom[m.from_name]=(byFrom[m.from_name]||0)+m.qty; });
   const one = keys.length===1;
-  const sizeOrder=["XXS","XS","S","M","L","XL","XXL","2XL","3XL","4XL","5XL"]; const so = x => (sizeOrder.indexOf((x||"").toUpperCase())+1)||99;
+  const sizeOrder=["XXS","XS","S","M","L","XL","XXL","2XL","3XL","4XL","5XL"]; const so = x => (sizeOrder.indexOf((x||"").toUpperCase())+1)||99; const roleOrd={top:0,bottom:1,dupatta:2};
   const sizes=(plan.sizes||[]).slice().sort((a,b)=>so(a.size)-so(b.size));
   const hlSorted = hl.slice().sort((a,b)=>(b.need||0)-(a.need||0) || b.sold-a.sold);
   P.innerHTML = `
     <div class="card">
       <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-        <h3 style="margin:0">Transfer plan <span class="muted">· ${keys.length} style-colour${one?"":"s"} · ${days}-day cover · ${mode==="all"?"all moves":mode==="wh"?"warehouse → store":mode==="store"?"store → store":"new-launch split"}</span></h3>
+        <h3 style="margin:0">Transfer plan <span class="muted">· ${(plan.sets||[]).length? `${new Set((plan.sets||[]).map(x=>x.set_id)).size} set${new Set((plan.sets||[]).map(x=>x.set_id)).size>1?"s":""} (${(plan.keys||keys).length} style-colours)` : `${keys.length} style-colour${one?"":"s"}`} · ${days}-day cover · ${mode==="all"?"all moves":mode==="wh"?"warehouse → store":mode==="store"?"store → store":"new-launch split"}</span></h3>
         <div class="row"><button class="btn" id="dsExportPlan" type="button">Export transfer plan (CSV)</button><button class="btn" id="dsClosePlan" type="button">Close</button></div>
       </div>
       <div class="cards" style="margin-top:10px;grid-template-columns:repeat(auto-fill,minmax(170px,1fr))">
@@ -1120,10 +1139,12 @@ async function openDistPlan(keys){
         <div class="chart"><h3>Sizes</h3><div class="tw"><table><thead><tr><th>Size</th><th class="r">Sold</th><th class="r">Share</th><th class="r">Warehouse</th><th class="r">At stores</th></tr></thead><tbody>${sizes.map(x=>`<tr><td>${esc(szTxt(x.size))}</td><td class="r num">${n0(x.sold)}</td><td class="r num muted">${x.share_pct}%</td><td class="r num">${n0(x.wh_avail)}</td><td class="r num">${n0(x.store_on_hand)}</td></tr>`).join("")}</tbody></table></div></div>
       </div>` : ""}
       ${planExplainer(days)}
-      <div class="tw" style="margin-top:12px"><table><thead><tr><th>To</th><th>From</th><th>Style</th><th>Colour</th><th>Size</th><th>SKU</th><th class="r">Qty</th><th>Why</th></tr></thead><tbody>${
-        mv.length ? dests.map(dst=>`<tr class="grp"><td colspan="6"><b>${esc(dst.name)}</b> <span class="muted">${dst.code}</span></td><td class="r num"><b>${n0(dst.wh+dst.s2s+dst.launch)}</b></td><td class="muted">${dst.wh?`${dst.wh} from WH`:""}${dst.s2s?` · ${dst.s2s} from stores`:""}${dst.launch?` · ${dst.launch} launch`:""}</td></tr>` +
-          dst.rows.sort((a,b)=>a.product_name.localeCompare(b.product_name)||so(a.size)-so(b.size)).map(m=>`<tr><td></td><td>${esc(m.from_name)}</td><td>${esc(m.product_name)}</td><td>${esc(title(m.colour))}</td><td>${esc(szTxt(m.size))}</td><td class="num muted" style="font-size:11px">${esc(m.sku)}</td><td class="r num"><b>${m.qty}</b></td><td class="muted" style="font-size:12px">${esc(whyText(m,days))}</td></tr>`).join("")).join("")
-        : `<tr><td class="empty" colspan="8">Nothing to move for ${one?"this style":"these styles"} at ${days}-day cover — stores are covered, or the warehouse and donor stores have nothing of the sizes that are short.</td></tr>`}</tbody></table></div>
+      <div class="tw" style="margin-top:12px"><table><thead><tr><th>To</th><th>Set</th><th>From</th><th>Style</th><th>Colour</th><th>Size</th><th>SKU</th><th class="r">Qty</th><th>Why</th></tr></thead><tbody>${
+        mv.length ? dests.map(dst=>{ const sets={}; dst.rows.forEach(m=>{ if(m.set_id){ (sets[m.set_id] ??= {label:m.set_label, colour:m.colour, top:0,bottom:0,dupatta:0}); sets[m.set_id][m.set_role]+=m.qty; } });
+            const setSum=Object.values(sets).map(x=>`${esc(x.label)}: ${x.top} kurta · ${x.bottom} pant${x.dupatta?` · ${x.dupatta} dupatta`:""}`).join(" | ");
+            return `<tr class="grp"><td colspan="7"><b>${esc(dst.name)}</b> <span class="muted">${dst.code}</span>${setSum?`<br><span class="muted" style="font-size:11px">${setSum}</span>`:""}</td><td class="r num"><b>${n0(dst.wh+dst.s2s+dst.launch)}</b></td><td class="muted">${dst.wh?`${dst.wh} from WH`:""}${dst.s2s?` · ${dst.s2s} from stores`:""}${dst.launch?` · ${dst.launch} launch`:""}</td></tr>` +
+          dst.rows.sort((a,b)=>(a.set_label||"~").localeCompare(b.set_label||"~")||so(a.size)-so(b.size)||(roleOrd[a.set_role]??9)-(roleOrd[b.set_role]??9)||a.product_name.localeCompare(b.product_name)).map(m=>`<tr><td></td><td style="font-size:12px">${m.set_id?`${esc(m.set_label)}<br><span class="muted" style="font-size:11px">${m.set_role==="top"?"kurta":m.set_role==="bottom"?"pant":"dupatta"}${m.set_driven?" · to match kurta":""}</span>`:`<span class="muted">single</span>`}</td><td>${esc(m.from_name)}</td><td>${esc(m.product_name)}</td><td>${esc(title(m.colour))}</td><td>${esc(szTxt(m.size))}</td><td class="num muted" style="font-size:11px">${esc(m.sku)}</td><td class="r num"><b>${m.qty}</b></td><td class="muted" style="font-size:12px">${esc(whyText(m,days))}</td></tr>`).join(""); }).join("")
+        : `<tr><td class="empty" colspan="9">Nothing to move for ${one?"this style":"these styles"} at ${days}-day cover — stores are covered, or the warehouse and donor stores have nothing of the sizes that are short.</td></tr>`}</tbody></table></div>
     </div>`;
   $("#dsClosePlan").onclick = () => { P.style.display="none"; P.innerHTML=""; };
   $("#dsExportPlan").onclick = () => exportCsv(`mulmul-transfer-plan-${stamp()}.csv`, planCols(days), mv);
