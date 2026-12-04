@@ -422,6 +422,14 @@ svg text{font-family:var(--sans);font-size:11px;fill:var(--muted)}
   </section>
   <section id="logs">
     <h2>Activity log <small>who did what on this dashboard, and when — every view opened, query run, export taken and question asked</small></h2>
+    <div class="card" id="dhCard" style="margin-bottom:12px">
+      <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <h3 style="margin:0">Data health <span class="muted" id="dhSummary">checking…</span></h3>
+        <div class="row" style="margin:0"><button class="btn" id="dhToggle" type="button">Show detail</button><button class="btn" id="dhRefresh" type="button">Re-check</button></div>
+      </div>
+      <div id="dhStrip" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px"></div>
+      <div id="dhDetail" style="display:none;margin-top:12px"></div>
+    </div>
     <div class="filters">
       <select id="lgPreset"><option value="7">Last 7 days</option><option value="1">Yesterday + today</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="custom">Custom</option></select>
       <input type="date" id="lgFrom"><span class="muted">to</span><input type="date" id="lgTo">
@@ -1432,6 +1440,26 @@ $("#spExport").onclick=()=>exportCsv(`mulmul-set-pairing-${stamp()}.csv`,[["kind
   ["top_wh","Top WH"],["top_store","Top at stores"],["top_sold_30","Top sold 30d"],["top_sold","Top sold since launch"],["bottom_wh","Bottom WH"],["bottom_store","Bottom at stores"],["bottom_sold_30","Bottom sold 30d"],["bottom_sold","Bottom sold since launch"],["dup_wh","Dupatta WH"],["dup_store","Dupatta at stores"],["dup_sold_30","Dupatta sold 30d"],["dup_sold","Dupatta sold since launch"],
   ["sets2_wh","2-pc sets WH"],["sets2_stores","2-pc sets at stores"],["sets3_wh","3-pc sets WH"],["sets3_stores","3-pc sets at stores"]], S._spRows||[]);
 document.querySelector('nav button[data-tab="sets"]').addEventListener("click", () => { if(!S.sp) loadSets(); });
+
+// ---------- data health: every scheduled job + data age ----------
+async function loadHealth(){
+  $("#dhSummary").textContent="checking…";
+  let h; try { h=await rpc("dashboard_data_health"); } catch(e){ $("#dhSummary").textContent=""; $("#dhStrip").innerHTML=`<span class="err">${esc(e.message)}</span>`; return; }
+  S.health=h; const now=new Date(h.now);
+  const age = ts => { if(!ts) return "never"; const m=Math.round((now-new Date(ts))/60000); return m<60?`${m} min ago`:m<2880?`${Math.round(m/60)} h ago`:`${Math.round(m/1440)} d ago`; };
+  const col = st => st==="ok"?"var(--good)":st==="stale"||st==="never"?"var(--bad)":"var(--warn)";
+  const chip = (label, st, sub) => `<span title="${esc(sub)}" style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--soft2,#f3f3f3);font-size:12px"><span style="width:8px;height:8px;border-radius:50%;background:${col(st)}"></span>${esc(label)} <span class="muted">${esc(sub)}</span></span>`;
+  const data=h.data||[], jobs=h.jobs||[];
+  $("#dhStrip").innerHTML = data.map(d=>chip(d.label, d.state, age(d.as_of))).join("") + jobs.filter(j=>j.state!=="ok").map(j=>chip(j.label, j.state, j.state==="failing"?"last run failed":age(j.last_ok))).join("");
+  const bad=jobs.filter(j=>j.state!=="ok").length + data.filter(d=>d.state!=="ok").length;
+  $("#dhSummary").innerHTML = bad ? `<span class="err">· ${bad} problem${bad>1?"s":""}</span>` : `<span class="good">· all ${jobs.length} jobs on schedule</span>`;
+  $("#dhDetail").innerHTML = `<div class="tw"><table><thead><tr><th>Job</th><th>Feeds</th><th>Schedule (UTC)</th><th>Last run</th><th>Result</th><th class="r">Took</th><th>Last success</th><th class="r">Fails 24h</th></tr></thead><tbody>${
+    jobs.map(j=>`<tr><td><b>${esc(j.label)}</b><br><span class="muted num" style="font-size:11px">${esc(j.jobname)}</span></td><td class="muted" style="font-size:12px">${esc(j.feeds)}</td><td class="num muted">${esc(j.schedule||"–")}</td><td class="num">${j.last_start?age(j.last_start):"never"}</td><td><span style="color:${col(j.state)}">${esc(j.state)}</span>${j.last_status&&j.last_status!=="succeeded"?`<br><span class="err" style="font-size:11px">${esc(j.last_msg||j.last_status)}</span>`:""}</td><td class="r num">${j.last_secs!=null?j.last_secs+"s":"–"}</td><td class="num">${j.last_ok?age(j.last_ok):"never"}</td><td class="r num ${j.fails_24h>0?"err":""}">${j.fails_24h||"–"}</td></tr>`).join("")}</tbody></table></div>
+    <p class="muted" style="font-size:12px">A job turns red when its last success is older than its allowed age (hourly jobs: 2 h; nightly: 26 h) or its last run failed. Data chips show how old each source is right now.</p>`;
+}
+$("#dhToggle").onclick=()=>{ const d=$("#dhDetail"); const on=d.style.display==="none"; d.style.display=on?"block":"none"; $("#dhToggle").textContent=on?"Hide detail":"Show detail"; };
+$("#dhRefresh").onclick=loadHealth;
+document.querySelector('nav button[data-tab="logs"]').addEventListener("click", () => { if(!S.health) loadHealth(); });
 document.querySelector('nav button[data-tab="logs"]').addEventListener("click", () => { if(!S.logs) loadLogs(); });
 
 // ---------- Forecast ----------
