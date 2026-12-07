@@ -1205,7 +1205,7 @@ async function loadStores(){
   try{
     if(view==="store"){ S.st = await rpc("dashboard_store",{p_store:sel.value||null,d_from:a,d_to:b}); renderStore(); }
     else if(view==="matrix"){ S.sm = await rpc("dashboard_store_matrix",{d_from:a,d_to:b,p_limit:80}); renderMatrix(); }
-    else { S.sets = await rpc("dashboard_sets",{p_store: sel.value||null}); renderSets(); }
+    else { S.sets = await rpc("dashboard_sets",{p_store: sel.value||null}); renderSetComp(); }
   }catch(e){ $("#stNote").textContent=""; $("#stBody").innerHTML=`<div class="empty err">${esc(e.message)}</div>`; }
 }
 const termsOf = v => v.split(/\s*[-,|]\s*|\s{2,}/).map(t=>t.trim().toLowerCase()).filter(Boolean);
@@ -1238,8 +1238,9 @@ function renderStore(){
       <div class="chart"><h3>Top 10 here</h3><div class="tw" style="border:0"><table><tbody>${rows0.slice(0,10).map(r=>`<tr class="click" data-k="${esc(r.style_code)}|${esc(r.colour||"")}"><td><b>${esc(r.product_name)}</b> <span class="muted">${esc(title(r.colour))}</span></td><td class="r num"><b>${n0(r.sold)}</b></td><td class="r num muted">${n0(r.on_hand)} oh</td></tr>`).join("")}</tbody></table></div></div>
     </div>
     <div class="row" style="margin-top:12px;justify-content:space-between">
-      <div class="muted">${rows.length} styles shown${status?` · ${status}`:""} — plan moves for exactly these:</div>
+      <div class="muted">${rows.length} styles shown${status?` · ${status}`:""} — plan moves for exactly these, by rate of sale:</div>
       <div class="row" style="margin:0">
+        <button class="btn" id="stToSets" type="button" title="Moves decided only by whether a kurta + pant (+ dupatta) set gets completed">Complete sets instead</button>
         <button class="btn primary" id="stMoveOut" type="button" title="Send the shown styles' idle pieces to stores where they sell">${st.store?.code!=="ALL"?"Move idle stock out of "+esc(st.store.display_name):"Rebalance between stores"}</button>
         <button class="btn primary" id="stBringIn" type="button" title="Bring the shown styles' short sizes in from the warehouse or other stores">${st.store?.code!=="ALL"?"Fill gaps at "+esc(st.store.display_name):"Fill gaps from warehouse"}</button>
       </div>
@@ -1250,6 +1251,7 @@ function renderStore(){
   $("#stBody").querySelectorAll("tr.click").forEach(tr => tr.onclick = () => openSkuMatrix(tr.dataset.k));
   $("#stMoveOut").onclick = () => storePlan("out");
   $("#stBringIn").onclick = () => storePlan("in");
+  $("#stToSets").onclick = () => { $("#stView").value="sets"; $("#stView").dispatchEvent(new Event("change",{bubbles:true})); };
 }
 // Transfer plan scoped to the styles shown in the store dashboard; "out" = this store as sender, "in" = this store as receiver
 async function storePlan(dir){
@@ -1272,8 +1274,8 @@ async function storePlan(dir){
       <div class="row" style="margin:0"><button class="btn primary" id="stPlanExport" type="button">Export transfer list (CSV)</button><button class="btn" id="stPlanClose" type="button">Close</button></div>
     </div>
     <p class="muted" style="font-size:12px;margin:6px 0 10px">${dir==="out"
-      ? "Pieces of the shown styles that are sitting here without selling (no sale in 30+ days, launched 3+ weeks ago), sent to stores where the same size is short of 28 days' cover."
-      : "Sizes of the shown styles that this store will run out of within 28 days at its own rate of sale, filled from the warehouse first, then from stores where the style isn't moving."}</p>
+      ? "By rate of sale — for set-based moves use Set completion. Pieces of the shown styles that are sitting here without selling (no sale in 30+ days, launched 3+ weeks ago), sent to stores where the same size is short of 28 days' cover."
+      : "By rate of sale — for set-based moves use Set completion. Sizes of the shown styles that this store will run out of within 28 days at its own rate of sale, filled from the warehouse first, then from stores where the style isn't moving."}</p>
     <div class="tw"><table><thead><tr><th>${dir==="out"?"To":"From"}</th><th>Style</th><th>Colour</th><th>Size</th><th>SKU</th><th class="r">Qty</th><th>Why</th></tr></thead><tbody>${
       mv.length ? groups.map(g=>`<tr class="grp"><td colspan="5"><b>${esc(g.name)}</b></td><td class="r num"><b>${n0(g.qty)}</b></td><td></td></tr>`+
         g.rows.sort((a,b)=>a.product_name.localeCompare(b.product_name)||sIdx(a.size)-sIdx(b.size)).map(m=>`<tr><td></td><td><b>${esc(m.product_name)}</b></td><td>${esc(title(m.colour))}</td><td>${esc(szTxt(m.size))}</td><td class="num muted" style="font-size:11px">${esc(m.sku)}</td><td class="r num"><b>${m.qty}</b></td><td class="muted" style="font-size:12px">${esc(whyText(m,days))}</td></tr>`).join("")).join("")
@@ -1296,48 +1298,61 @@ function renderMatrix(){
     <p class="muted" style="font-size:12px">Shaded = units sold in the period (darker = more). Grey “·n” = stocked but nothing sold. Click a row for the size × store breakdown.</p>`;
   $("#stBody").querySelectorAll("tr.click").forEach(tr => tr.onclick = () => openSkuMatrix(tr.dataset.k));
 }
-function renderSets(){
-  const z=S.sets; if(!z) return; const sm=z.summary||{}; const terms=termsOf($("#stSearch").value); const cat=msVal($("#stCat"));
-  const rows=(z.rows||[]).filter(r=>matchTerms(`${r.top_name} ${r.bottom_name} ${r.set_key} ${r.colour||""} ${r.store_name}`.toLowerCase(),terms));
-  S._setRows=rows;
-  $("#stNote").textContent = `${$("#stStore").value?$("#stStore").selectedOptions[0].text:"All stores"} · ${rows.length} sets with a gap`;
+function renderSetComp(){
+  const z=S.sets; if(!z) return; const sm=z.summary||{}; const terms=termsOf($("#stSearch").value);
+  const rows=(z.rows||[]).filter(r=>matchTerms(`${r.top_name} ${r.bottom_name} ${r.dupatta_name||""} ${r.set_key} ${r.top_code} ${r.colour||""} ${r.store_name}`.toLowerCase(),terms));
+  S._setRows=rows; const all=!$("#stStore").value;
+  $("#stNote").textContent = `${all?"All stores":$("#stStore").selectedOptions[0].text} · ${rows.length} set × store rows with a gap`;
   $("#stBody").innerHTML = `
     <div class="cards">
-      <div class="card"><div class="hero num">${n0(sm.complete_sets)}<small>complete sets on shelves</small></div><div class="muted">top + bottom in the same size${sm.no_dupatta_slots?` · ${n0(sm.no_dupatta_slots)} sizes without their dupatta`:""}</div></div>
-      <div class="card"><div class="hero num err">${n0((sm.orphan_tops||0)+(sm.orphan_bottoms||0))}<small>orphan pieces</small></div><div class="muted">${n0(sm.orphan_tops)} tops without a bottom · ${n0(sm.orphan_bottoms)} bottoms without a top</div></div>
-      <div class="card click" id="setFillCard" title="Open the transfer list"><div class="hero num">${n0((sm.fixable_from_wh_bottom||0)+(sm.fixable_from_wh_top||0))}<small>gaps the warehouse can fill</small></div><div class="muted">${n0(sm.fixable_from_wh_bottom)} need a bottom · ${n0(sm.fixable_from_wh_top)} need a top</div><div class="cta">Build the transfer list →</div></div>
+      <div class="card"><div class="hero num">${n0(sm.complete_sets)}<small>2-pc sets on shelves</small></div><div class="muted">kurta + pant in the same size at the same store</div></div>
+      <div class="card"><div class="hero num">${n0(sm.complete_sets_3pc)}<small>3-pc sets on shelves</small></div><div class="muted">kurta + pant with the dupatta at that store</div></div>
+      <div class="card"><div class="hero num err">${n0((sm.orphan_tops||0)+(sm.orphan_bottoms||0))}<small>pieces without a partner</small></div><div class="muted">${n0(sm.orphan_tops)} kurtas without the pant · ${n0(sm.orphan_bottoms)} pants without the kurta</div></div>
+    </div>
+    <div class="row" style="margin-top:12px;justify-content:space-between">
+      <div class="muted">Move pieces only to complete sets — rate of sale is not used here:</div>
+      <div class="row" style="margin:0">
+        <button class="btn primary" id="setFillStore" type="button" title="A store holding a kurta without its pant gets the pant from a store holding that pant without its kurta (and the same for dupattas)">${all?"Rebalance between stores":"Rebalance (pick All stores)"}</button>
+        <button class="btn primary" id="setFillWh" type="button" title="The missing piece is sent from the warehouse">Fill gaps from warehouse</button>
+        <button class="btn" id="setFillAll" type="button" title="Warehouse first, then between stores">Both</button>
+      </div>
     </div>
     <div id="setPlan" style="display:none;margin-top:12px"></div>
-    <div class="tw" style="margin-top:12px"><table><thead><tr><th>Set</th><th>Colour</th><th>Store</th><th class="r">Complete sets</th><th>Complete sizes</th><th>Top without bottom</th><th>Bottom without top</th><th>No dupatta</th><th class="r">Sold 30d</th></tr></thead><tbody>${
-      rows.slice(0,800).map(r=>`<tr class="click" data-k="${esc(r.top_code)}|${esc(r.colour||"")}"><td><b>${esc(r.top_name)}</b> + ${esc((r.bottom_name||"").replace(/^\S+\s/,""))}${r.dupatta_name?" + dupatta":""}<br><span class="muted num" style="font-size:11px">${esc(r.top_code)} · ${esc(r.bottom_code)}</span></td><td>${esc(title(r.colour))}</td><td>${esc(r.store_name)}</td><td class="r num">${n0(r.complete_sets)}</td><td class="muted">${esc(r.complete_sizes||"–")}</td><td class="${r.missing_bottom?"err":"muted"}">${esc(r.missing_bottom||"–")}</td><td class="${r.missing_top?"err":"muted"}">${esc(r.missing_top||"–")}</td><td class="muted">${esc(r.no_dupatta_sizes||"–")}</td><td class="r num">${n0(r.sold_30)}</td></tr>`).join("") || `<tr><td class="empty" colspan="9">Every set in stock is complete</td></tr>`}</tbody></table></div>
-    <p class="muted" style="font-size:12px">A set = top + bottom (+ dupatta where the style has one) of the same family, number and colour. “Orphan” = a size where only one half is on the shelf. “WH has n” means the warehouse holds the missing half in that size.</p>`;
+    <div class="tw" style="margin-top:12px"><table><thead><tr><th>Set</th><th>Colour</th><th>Store</th><th class="r" title="kurta + pant, same size">2-pc sets</th><th class="r" title="2-pc sets that also have the dupatta here">3-pc sets</th><th>Complete sizes</th><th>Kurta without pant</th><th>Pant without kurta</th><th>Dupatta</th></tr></thead><tbody>${
+      rows.slice(0,800).map(r=>`<tr class="click" data-k="${esc(r.top_code)}|${esc(r.colour||"")}"><td><b>${esc(r.top_name)}</b> + ${esc((r.bottom_name||"").replace(/^\S+\s/,""))}${r.dupatta_name?" + dupatta":""}<br><span class="muted num" style="font-size:11px">${esc(r.top_code)} · ${esc(r.bottom_code)}${r.dupatta_code?" · "+esc(r.dupatta_code):""}</span></td><td>${esc(title(r.colour))}</td><td>${esc(r.store_name)}</td><td class="r num"><b>${n0(r.complete_sets)}</b></td><td class="r num">${r.has_dupatta?n0(r.complete_sets_3pc):"<span class='muted'>2-pc only</span>"}</td><td class="muted">${esc(r.complete_sizes||"–")}</td><td class="${r.missing_bottom?"err":"muted"}">${esc(r.missing_bottom||"–")}</td><td class="${r.missing_top?"err":"muted"}">${esc(r.missing_top||"–")}</td><td class="${r.dupatta_short?"err":"muted"}">${r.has_dupatta?esc(r.dupatta_short||`${n0(r.dupattas_on_hand)} here`):"–"}</td></tr>`).join("") || `<tr><td class="empty" colspan="9">Every set in stock is complete</td></tr>`}</tbody></table></div>
+    <p class="muted" style="font-size:12px">A set = kurta + pant (2-pc), or kurta + pant + dupatta (3-pc), as paired in the Sets tab. Sizes must match for kurta and pant; the dupatta is free size. A pant that is paired with several kurtas is not counted as “without kurta”. “WH has n” = the warehouse holds the missing piece in that size.${rows.length>800?` Showing 800 of ${rows.length} — search to narrow.`:""}</p>`;
   $("#stBody").querySelectorAll("tr.click").forEach(tr => tr.onclick = () => openSkuMatrix(tr.dataset.k));
-  $("#setFillCard").onclick = openSetFill;
+  $("#setFillStore").onclick = () => all ? openSetFill("store") : alert("Store-to-store rebalancing looks at every store together. Choose “All stores” first.");
+  $("#setFillWh").onclick = () => openSetFill("wh");
+  $("#setFillAll").onclick = () => openSetFill("all");
 }
-async function openSetFill(){
+async function openSetFill(mode="all"){
   const P=$("#setPlan"); P.style.display="block"; P.innerHTML=`<div class="card"><span class="muted">Working out which piece completes which set…</span></div>`; P.scrollIntoView({behavior:"smooth",block:"start"});
   const store=$("#stStore").value||null;
-  let plan; try { plan = await rpc("dashboard_set_fill",{p_store:store}); } catch(e){ P.innerHTML=`<div class="card err">${esc(e.message)}</div>`; return; }
+  let plan; try { plan = await rpc("dashboard_set_fill",{p_store:store,p_mode:mode}); } catch(e){ P.innerHTML=`<div class="card err">${esc(e.message)}</div>`; return; }
   const mv=plan.moves||[], sm=plan.summary||{}; S.setFill=mv;
-  const byTo={}; mv.forEach(m=>{ (byTo[m.to_name] ??= {name:m.to_name,code:m.to_code,wh:0,s2s:0,rows:[]}); byTo[m.to_name][m.mode==="wh"?"wh":"s2s"]+=m.qty; byTo[m.to_name].rows.push(m); });
+  const byTo={}; mv.forEach(m=>{ (byTo[m.to_name] ??= {name:m.to_name,code:m.to_code,wh:0,s2s:0,s2:0,s3:0,rows:[]}); const g=byTo[m.to_name]; g[m.mode==="wh"?"wh":"s2s"]+=m.qty; g[m.piece==="dupatta"?"s3":"s2"]+=m.completes; g.rows.push(m); });
   const dests=Object.values(byTo).sort((a,b)=>(b.wh+b.s2s)-(a.wh+a.s2s));
+  const pieceOrd={kurta:0,pant:1,dupatta:2};
+  const label = mode==="store"?"between stores":mode==="wh"?"from the warehouse":"warehouse first, then between stores";
   P.innerHTML = `<div class="card">
     <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-      <h3 style="margin:0">Set-completion transfers <span class="muted">· ${store?$("#stStore").selectedOptions[0].text:"all stores"}</span></h3>
+      <h3 style="margin:0">Set-completion transfers <span class="muted">· ${store?esc($("#stStore").selectedOptions[0].text):"all stores"} · ${label}</span></h3>
       <div class="row"><button class="btn primary" id="setExportPlan" type="button">Export transfer list (CSV)</button><button class="btn" id="setClosePlan" type="button">Close</button></div>
     </div>
     <div class="cards" style="margin-top:10px;grid-template-columns:repeat(auto-fill,minmax(170px,1fr))">
-      <div class="card"><div class="hero num">${n0(sm.units)}<small>pieces to move</small></div><div class="muted">completes ${n0(sm.sets_completed)} sets at ${sm.stores||0} stores</div></div>
-      <div class="card"><div class="hero num">${n0(sm.from_wh)}<small>from the warehouse</small></div><div class="muted">missing half is in Noida / Chhatarpur</div></div>
-      <div class="card"><div class="hero num">${n0(sm.between_stores)}<small>between stores</small></div><div class="muted">${store?"shown only for all stores":"a store with the spare half, selling less of the set"}</div></div>
-      <div class="card"><div class="hero num ${plan.unfillable>0?"err":""}">${n0(plan.unfillable)}<small>orphans with no match</small></div><div class="muted">no stock of the other half anywhere — pairing candidates</div></div>
+      <div class="card"><div class="hero num">${n0(sm.units)}<small>pieces to move</small></div><div class="muted">${mv.length} lines · ${sm.stores||0} stores receive</div></div>
+      <div class="card"><div class="hero num">${n0(sm.sets2_completed)}<small>2-pc sets completed</small></div><div class="muted">a kurta or pant joins its other half</div></div>
+      <div class="card"><div class="hero num">${n0(sm.sets3_completed)}<small>3-pc sets completed</small></div><div class="muted">a dupatta joins a kurta + pant</div></div>
+      <div class="card"><div class="hero num ${plan.unfillable>0?"err":""}">${n0(plan.unfillable)}<small>pieces still alone</small></div><div class="muted">the other half is not available ${mode==="store"?"at any store":mode==="wh"?"in the warehouse":"anywhere"}</div></div>
     </div>
-    <div class="tw" style="margin-top:12px"><table><thead><tr><th>To</th><th>From</th><th>Send this piece</th><th>Colour</th><th>Size</th><th>SKU</th><th class="r">Qty</th><th>Completes</th></tr></thead><tbody>${
-      mv.length ? dests.map(dst=>`<tr class="grp"><td colspan="6"><b>${esc(dst.name)}</b> <span class="muted">${dst.code}</span></td><td class="r num"><b>${n0(dst.wh+dst.s2s)}</b></td><td class="muted">${dst.wh?`${dst.wh} from WH`:""}${dst.s2s?` · ${dst.s2s} from stores`:""}</td></tr>` +
-        dst.rows.sort((a,b)=>a.product_name.localeCompare(b.product_name)||sIdx(a.size)-sIdx(b.size)).map(m=>`<tr><td></td><td>${esc(m.from_name)}</td><td><b>${esc(m.product_name)}</b></td><td>${esc(title(m.colour))}</td><td>${esc(szTxt(m.size))}</td><td class="num muted" style="font-size:11px">${esc(m.sku)}</td><td class="r num"><b>${m.qty}</b></td><td class="muted" style="font-size:12px">${esc(whyText(m,days))}</td></tr>`).join("")).join("")
-      : `<tr><td class="empty" colspan="8">Nothing to send — no broken set here has its missing half available anywhere.</td></tr>`}</tbody></table></div></div>`;
+    <p class="muted" style="font-size:12px;margin:10px 0 0">Only set completion decides these moves. A piece moves when it turns a lone kurta or pant into a set of the same size, or gives a kurta + pant its dupatta. Between stores, the sender is always a store holding that piece without its own partner (or more dupattas than sets), so no complete set is broken. Same-city stores are matched first.</p>
+    <div class="tw" style="margin-top:12px"><table><thead><tr><th>To</th><th>From</th><th>Set</th><th>Send this piece</th><th>Colour</th><th>Size</th><th>SKU</th><th class="r">Qty</th><th>Makes</th><th>Why</th></tr></thead><tbody>${
+      mv.length ? dests.map(dst=>`<tr class="grp"><td colspan="7"><b>${esc(dst.name)}</b> <span class="muted">${dst.code}</span></td><td class="r num"><b>${n0(dst.wh+dst.s2s)}</b></td><td colspan="2" class="muted">${dst.s2?`${dst.s2} × 2-pc`:""}${dst.s2&&dst.s3?" · ":""}${dst.s3?`${dst.s3} × 3-pc`:""}${dst.wh?` · ${dst.wh} from WH`:""}${dst.s2s?` · ${dst.s2s} from stores`:""}</td></tr>` +
+        dst.rows.sort((a,b)=>(a.set_name||"").localeCompare(b.set_name||"")||sIdx(a.size)-sIdx(b.size)||pieceOrd[a.piece]-pieceOrd[b.piece]).map(m=>`<tr><td></td><td>${esc(m.from_name)}</td><td>${esc((m.set_name||"").replace(/\s+\S+$/,""))} <span class="muted">${esc(title(m.set_colour))}</span></td><td><b>${esc(m.product_name)}</b></td><td>${esc(title(m.colour))}</td><td>${esc(szTxt(m.size))}</td><td class="num muted" style="font-size:11px">${esc(m.sku)}</td><td class="r num"><b>${m.qty}</b></td><td>${esc(m.completes_as)} set</td><td class="muted" style="font-size:12px">${esc(m.reason)}</td></tr>`).join("")).join("")
+      : `<tr><td class="empty" colspan="10">Nothing to send — no lone piece here has its other half available ${mode==="store"?"at another store":mode==="wh"?"in the warehouse":"anywhere"}.</td></tr>`}</tbody></table></div></div>`;
   $("#setClosePlan").onclick = () => { P.style.display="none"; P.innerHTML=""; };
-  $("#setExportPlan").onclick = () => exportCsv(`mulmul-set-completion-transfers-${store||"all"}-${stamp()}.csv`, [["from_code","From"],["from_name","From name"],["to_code","To"],["to_name","To name"],["sku","SKU"],["style_code","Style code"],["product_name","Piece"],[m=>title(m.colour),"Colour"],[m=>szTxt(m.size),"Size"],["qty","Qty"],["mrp","MRP"],[m=>m.mode==="wh"?"Warehouse → store":"Store → store","Type"],["reason","Completes"]], mv);
+  $("#setExportPlan").onclick = () => exportCsv(`mulmul-set-completion-${mode}-${store||"all"}-${stamp()}.csv`, [[m=>m.piece,"Set part"],["from_code","From"],["from_name","From name"],["to_code","To"],["to_name","To name"],["sku","SKU"],["style_code","Style code"],["product_name","Style"],[m=>title(m.colour),"Colour"],[m=>szTxt(m.size),"Size"],["qty","Qty"],["mrp","MRP"],[m=>m.mode==="wh"?"Warehouse → store":"Store → store","Type"],[m=>(m.set_name||"").replace(/\s+\S+$/,"")+" "+title(m.set_colour),"Set"],[m=>m.completes_as+" set","Makes"],["reason","Why"]], mv);
 }
 async function openSkuMatrix(key){
   const [style, colour]=key.split("|"); const [a,b]=stRange();
@@ -1363,11 +1378,11 @@ async function openSkuMatrix(key){
 $("#stApply").onclick = loadStores;
 ["stView","stStore"].forEach(id => $("#"+id).addEventListener("change", loadStores));
 $("#stPreset").onchange = () => { if($("#stPreset").value!=="custom") loadStores(); };
-["stSearch","stCat","stStatus"].forEach(id => $("#"+id).addEventListener("input", () => { const v=$("#stView").value; v==="store"?renderStore():v==="matrix"?renderMatrix():renderSets(); }));
+["stSearch","stCat","stStatus"].forEach(id => $("#"+id).addEventListener("input", () => { const v=$("#stView").value; v==="store"?renderStore():v==="matrix"?renderMatrix():renderSetComp(); }));
 $("#stExport").onclick = () => { const v=$("#stView").value; const [a,b]=stRange();
   if(v==="store") exportCsv(`mulmul-store-${$("#stStore").value||"all"}-${a}-to-${b}.csv`, [["product_name","Style"],["style_code","Style code"],[r=>title(r.colour),"Colour"],["category","Category"],["status","Status"],["sold","Sold"],["sold_prev","Previous period"],["on_hand","On hand"],[r=>(r.sizes||[]).filter(z=>z.on_hand>0).map(z=>`${z.size}:${z.on_hand}`).join(" "),"Sizes on hand"],[r=>(r.sizes||[]).filter(z=>z.sold>0).map(z=>`${z.size}:${z.sold}`).join(" "),"Sizes sold"],["in_transit","In transit"],["sell_through_pct","Sell-through %"],["rate_since_launch","Units/day since launch"],["cover_days","Cover days"],["last_sale","Last sale"],["launch_date","Launched"]], S._stRows||[]);
   else if(v==="matrix"){ const rows=S._smRows||[]; const cols=[["product_name","Style"],["style_code","Style code"],[r=>title(r.colour),"Colour"],["category","Category"],["total","Total"]].concat(Object.keys(rows[0]||{}).filter(k=>!["product_name","style_code","colour","category","total"].includes(k)).map(k=>[k,k])); exportCsv(`mulmul-store-matrix-${a}-to-${b}.csv`, cols, rows); }
-  else exportCsv(`mulmul-set-completion-${$("#stStore").value||"all"}.csv`, [["top_name","Top"],["bottom_name","Bottom"],["dupatta_name","Dupatta"],[r=>title(r.colour),"Colour"],["store_name","Store"],["complete_sets","Complete sets"],["complete_sizes","Complete sizes"],["missing_bottom","Top without bottom"],["missing_top","Bottom without top"],["no_dupatta_sizes","No dupatta"],["sold_30","Sold 30d"]], S._setRows||[]); };
+  else exportCsv(`mulmul-set-completion-${$("#stStore").value||"all"}.csv`, [["top_name","Top"],["bottom_name","Bottom"],["dupatta_name","Dupatta"],[r=>title(r.colour),"Colour"],["store_name","Store"],["complete_sets","2-pc sets"],["complete_sets_3pc","3-pc sets"],["complete_sizes","Complete sizes"],["missing_bottom","Kurta without pant"],["missing_top","Pant without kurta"],["dupattas_on_hand","Dupattas here"],["dupatta_short","Dupatta short"]], S._setRows||[]); };
 document.querySelector('nav button[data-tab="stores"]').addEventListener("click", () => { if(!S.st && !S.sm && !S.sets) loadStores(); });
 
 // ---------- Activity log ----------
