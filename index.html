@@ -66,6 +66,7 @@ nav button.on svg{opacity:1}
 main{margin-left:var(--rail-w);padding:22px 28px 40px;max-width:1480px}
 section{display:none}section.on{display:block;animation:in .18s ease-out}
 tr.sub td{background:var(--soft2);font-size:12px}
+.navbadge{margin-left:auto;background:var(--bad);color:#fff;border-radius:999px;font-size:10.5px;font-weight:700;padding:1px 7px;line-height:1.5}
 @keyframes in{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){section.on{animation:none}}
 h2{font-size:21px;margin:0 0 14px;font-weight:700;letter-spacing:-.02em;line-height:1.2}
@@ -381,6 +382,14 @@ svg text{font-family:var(--sans);font-size:11px;fill:var(--muted)}
       <select id="inRem"><option value="">All remarks</option></select>
       <span class="right muted" id="inNote"></span>
       <button class="btn" id="inExport" type="button">Export CSV</button>
+    </div>
+    <div class="card" id="daCard" style="margin-bottom:12px">
+      <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <h3 style="margin:0">Dispatch alerts <span class="muted" id="daSummary">checking…</span></h3>
+        <div class="row" style="margin:0"><select id="daFilter"><option value="late">Overdue + due soon</option><option value="overdue">Overdue only</option><option value="picking">In picking</option><option value="partly">Partly sent</option><option value="all">Everything not fully sent</option></select><button class="btn" id="daToggle" type="button">Show list</button><button class="btn" id="daExport" type="button">Export CSV</button></div>
+      </div>
+      <div id="daStrip" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px"></div>
+      <div id="daList" style="display:none;margin-top:12px"></div>
     </div>
     <div class="cards" id="inCards"></div>
     <div class="grid2" style="margin-top:12px">
@@ -1392,7 +1401,7 @@ function lgRange(){ const v=$("#lgPreset").value; const today=new Date(); today.
 const ACTION_LABEL = { open:"Opened", query:"Query", export:"Export", ask:"Asked", load:"Loaded", read:"Read" };
 const TAB_LABEL = { overview:"Overview", repl:"Replenishment", products:"Products", attr:"Attributes", prod:"Production", inwards:"Inwards", dist:"Distribution", stores:"Stores", aging:"Aging", ask:"Ask", logs:"Logs" };
 const QUERY_LABEL = { dashboard_products:"Products list", dashboard_period:"Period sales", dashboard_period_daily:"Period daily", dashboard_weekly:"Weekly sales", dashboard_stores:"Store sales", dashboard_store_totals:"Store totals",
-  dashboard_inwards:"Inwards", dashboard_inward_stores:"Inward → stores", dashboard_stock_aging:"Stock aging", dashboard_stock_aging_detail:"Aging detail", dashboard_stock_intransit:"INTRANSIT bin", dashboard_stock_transfers:"Stock in transit", dashboard_stock_transfer_skus:"Transit SKU export",
+  dashboard_inwards:"Inwards", dashboard_dispatch_alerts:"Dispatch alerts", dashboard_inward_stores:"Inward → stores", dashboard_stock_aging:"Stock aging", dashboard_stock_aging_detail:"Aging detail", dashboard_stock_intransit:"INTRANSIT bin", dashboard_stock_transfers:"Stock in transit", dashboard_stock_transfer_skus:"Transit SKU export",
   dashboard_dist_overview_cached:"Distribution overview", dashboard_dist_plan:"Transfer plan", dashboard_store:"Store dashboard", dashboard_store_matrix:"Store × style matrix", dashboard_sku_store_matrix:"Size × store", dashboard_sets:"Set completion", dashboard_set_fill:"Set-completion transfers", dashboard_activity_list:"Activity log" };
 function describe(r){
   const dt=r.detail||{};
@@ -1567,6 +1576,39 @@ $("#fcSearch").oninput = renderForecast;
 $("#fcBody").addEventListener("click", e => { const th=e.target.closest("th[data-fc]"); if(!th) return; const k=th.dataset.fc; if(FC.sort===k) FC.dir=-FC.dir; else { FC.sort=k; FC.dir = (FC_COLS.find(c=>c[0]===k)||[])[2]===1 ? -1 : 1; } renderForecast(); });
 $("#fcExport").onclick = () => exportCsv(`mulmul-forecast-${stamp()}.csv`, [["style_code","Style code"],["product_name","Product"],["colour","Colour"],["category","Category"],["collection","Collection"],[r=>r.on_sheet?"Yes":"No","On replenishment sheet"],["first_sale","First sale"],["total_sold","Sold since launch"],["units_7d","Sold 7 days"],["units_35d","Sold 35 days"],["pace","Units per day"],["on_hand","On hand"],["pipeline","Pipeline"],["days_cover","Days of cover"],["sellout_date","Sells out"],["target_qty","Target qty"],["reorder_qty","Reorder qty"],["st_now","Sell-through %"],["st_30","Sell-through in 30 days %"]], S._fcRows||[]);
 document.querySelector('nav button[data-tab="dist"]').addEventListener("click", () => { if(!S.dist) loadDist(); });
+
+// ---------- Dispatch alerts: stock received at Noida that has not started moving to stores in time ----------
+const daAge = h => h<48 ? `${h} h` : `${Math.floor(h/24)} d ${h%24} h`;
+const daLabel = {overdue:"Overdue","due soon":"Due soon","picking late":"Picking, late",picking:"In picking","new":"New","partly sent":"Partly sent"};
+const daChip = st => `<span class="chip ${st==="overdue"||st==="picking late"?"bad":st==="due soon"?"warn":st==="partly sent"?"none":"good"}">${daLabel[st]||st}</span>`;
+function daRows(){ const a=S.da?.rows||[], f=$("#daFilter").value;
+  return a.filter(r => f==="all" ? true : f==="late" ? ["overdue","due soon","picking late"].includes(r.state) : f==="overdue" ? r.state==="overdue"||r.state==="picking late" : f==="picking" ? r.state.startsWith("picking") : r.state==="partly sent"); }
+async function loadDispatchAlerts(){
+  let a; try { a = await rpc("dashboard_dispatch_alerts"); } catch(e){ $("#daSummary").innerHTML=`<span class="err">· ${esc(e.message)}</span>`; return; }
+  S.da=a; const sm=a.summary||{};
+  const nb=document.querySelector('nav button[data-tab="inwards"]');
+  if(nb){ nb.querySelector(".navbadge")?.remove(); if(sm.overdue>0) nb.insertAdjacentHTML("beforeend", `<span class="navbadge" title="${sm.overdue} lots received over ${a.due_hours} h ago with nothing sent to stores">${sm.overdue}</span>`); }
+  renderDispatchAlerts();
+}
+function renderDispatchAlerts(){
+  const a=S.da; if(!a) return; const sm=a.summary||{};
+  $("#daSummary").innerHTML = sm.overdue>0 ? `<span class="err">· ${n0(sm.overdue)} lots overdue, ${n0(sm.overdue_units)} pcs</span>` : sm.due_soon>0 ? `<span style="color:var(--warn)">· ${n0(sm.due_soon)} lots due soon</span>` : `<span class="good">· nothing overdue</span>`;
+  const chip=(cls,txt,sub)=>`<span class="chip ${cls}" title="${esc(sub)}" style="font-size:12px;padding:4px 10px">${txt}</span>`;
+  $("#daStrip").innerHTML =
+    chip(sm.overdue>0?"bad":"good", `${n0(sm.overdue)} overdue · ${n0(sm.overdue_units)} pcs`, `received over ${a.due_hours} h ago, nothing sent to stores and no transfer in picking`) +
+    chip(sm.due_soon>0?"warn":"good", `${n0(sm.due_soon)} due soon · ${n0(sm.due_soon_units)} pcs`, `received ${a.warn_hours}–${a.due_hours} h ago, nothing sent yet`) +
+    chip("none", `${n0(sm.picking)} in picking · ${n0(sm.picking_units)} pcs`, "a transfer is created but not shipped yet") +
+    chip("none", `${n0(sm.partly)} partly sent · ${n0(sm.partly_units)} pcs left`, "some pieces went to stores; the rest is still at Noida") +
+    (sm.oldest_hours?chip("bad", `oldest waiting ${daAge(sm.oldest_hours)}`, "longest-waiting overdue lot"):"") +
+    `<span class="muted" style="font-size:12px;align-self:center">last ${a.days} days · inwards as of ${a.as_of?new Date(a.as_of).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"—"}</span>`;
+  const rows=daRows();
+  $("#daList").innerHTML = `<div class="tw" style="max-height:460px;overflow:auto"><table><thead><tr><th>Status</th><th>Style</th><th>Colour</th><th>Category</th><th>Received</th><th class="r">Waiting</th><th class="r">Received</th><th class="r">Sent to stores</th><th class="r">In picking</th><th class="r">Sold online</th><th class="r" title="received and not sent, sold or in picking">Not moved</th><th>Remark</th></tr></thead><tbody>${
+    rows.slice(0,400).map(r=>`<tr><td>${daChip(r.state)}</td><td><b>${esc(r.product_name||"")}</b><br><span class="muted num" style="font-size:11px">${esc(r.style_code)}</span></td><td>${esc(title(r.colour))}</td><td class="muted">${esc(r.category||"")}</td><td class="num">${new Date(r.received_at).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}</td><td class="r num ${r.state==="overdue"||r.state==="picking late"?"err":""}"><b>${daAge(r.hours)}</b></td><td class="r num">${n0(r.received)}</td><td class="r num">${n0(r.sent_to_stores)}</td><td class="r num">${n0(r.in_picking)}</td><td class="r num muted">${n0(r.sold_online)}</td><td class="r num"><b>${n0(r.untouched)}</b></td><td class="muted" style="font-size:11px">${esc((r.remarks||"").slice(0,40))}</td></tr>`).join("") || `<tr><td class="empty" colspan="12">Nothing here — every lot in this view has started moving.</td></tr>`}</tbody></table></div>
+    <p class="muted" style="font-size:12px">The clock starts when the day's receipt of a style-colour is entered at Noida. <b>Due soon</b> = ${a.warn_hours}–${a.due_hours} hours with nothing sent to stores and no transfer created. <b>Overdue</b> = past ${a.due_hours} hours. Once a transfer is in picking or any piece has shipped, the lot leaves the alert and shows under In picking or Partly sent.${rows.length>400?` Showing 400 of ${rows.length}.`:""}</p>`;
+}
+$("#daToggle").onclick=()=>{ const d=$("#daList"); const on=d.style.display==="none"; d.style.display=on?"block":"none"; $("#daToggle").textContent=on?"Hide list":"Show list"; };
+$("#daFilter").onchange=()=>{ renderDispatchAlerts(); $("#daList").style.display="block"; $("#daToggle").textContent="Hide list"; };
+$("#daExport").onclick=()=>exportCsv(`mulmul-dispatch-alerts-${stamp()}.csv`,[[r=>daLabel[r.state]||r.state,"Status"],["product_name","Style"],["style_code","Style code"],[r=>title(r.colour),"Colour"],["category","Category"],[r=>new Date(r.received_at).toLocaleString("en-IN"),"Received at"],["hours","Hours waiting"],["received","Received"],["sent_to_stores","Sent to stores"],["in_picking","In picking"],["sold_online","Sold online"],["untouched","Not moved"],["at_noida","At Noida now"],["remarks","Remark"]],daRows());
 document.querySelector('nav button[data-tab="inwards"]').addEventListener("click", () => { if(!S.inwards) { const [a,b]=inRange(); $("#inFrom").value=a; $("#inTo").value=b; loadInwards(); } });
 
 // ---------- Ask ----------
@@ -1740,7 +1782,7 @@ async function enter(session){
   // Usage tracking: record one open per browser session, so founders and admins can see which apps are used.
   try { if (sessionStorage.getItem("mm_open") !== session.user.id) { sessionStorage.setItem("mm_open", session.user.id); sb.rpc("log_app_open", { p_app: "sales" }).then(() => {}, () => {}); } } catch (e) {}
   if(location.hash.includes("access_token")) history.replaceState(null, "", location.pathname);
-  load().catch(e => { $("#launchCards").innerHTML = `<div class="empty err">${esc(e.message)}</div>`; });
+  load().catch(e => { $("#launchCards").innerHTML = `<div class="empty err">${esc(e.message)}</div>`; });  loadDispatchAlerts(); setInterval(loadDispatchAlerts, 30*60*1000);
 }
 $("#gateForm").onsubmit = async e => { e.preventDefault(); $("#gateMsg").textContent = ""; $("#gateGo").disabled = true;
   const { error } = await sb.auth.signInWithPassword({ email: $("#gateEmail").value.trim(), password: $("#gatePass").value });
