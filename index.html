@@ -234,7 +234,7 @@ svg text{font-family:var(--sans);font-size:11px;fill:var(--muted)}
 #gate .or{text-align:center;font-size:12px;color:var(--muted);margin:12px 0 0}
 #gate .msg{font-size:13px;margin-top:12px;min-height:18px;color:#b3261e}
 .askfab{position:fixed;right:20px;bottom:20px;z-index:22;display:flex;align-items:center;gap:8px;height:50px;padding:0 20px 0 16px;border:0;border-radius:25px;background:var(--accent);color:var(--accent-fg);font:inherit;font-weight:700;font-size:15px;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.3)}
-.askfab svg{width:22px;height:22px}
+.askfab{touch-action:none;user-select:none;-webkit-user-select:none}.askfab.drag{cursor:grabbing}.askfab svg{width:22px;height:22px;pointer-events:none}
 body:has(nav button[data-tab="ask"].on) .askfab{display:none}
 @media print{.askfab{display:none}}
 </style>
@@ -1798,6 +1798,40 @@ sb.auth.onAuthStateChange((ev, session) => { if(session) setTimeout(() => enter(
 sb.auth.getSession().then(({ data }) => { if(data && data.session) enter(data.session); else showGate("signin"); });
 </script>
 <button type="button" class="askfab" id="askFab" aria-label="Ask a question about sales and stock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/><path d="M9 11h6M9 15h4"/></svg>Ask</button>
-<script>document.getElementById("askFab").onclick = () => { document.querySelector('nav button[data-tab="ask"]').click(); window.scrollTo(0, 0); const i = document.getElementById("askIn"); if (i) i.focus(); };</script>
+<script>(function () {
+  /* The Ask button can be dragged to either screen edge; where it was left is remembered on this device. */
+  var POS_KEY = 'mm_ask_pos';
+  function place(b, pos) {
+    var h = b.offsetHeight || 52, y = Math.max(8, Math.min(pos.y, window.innerHeight - h - 8));
+    b.style.top = 'auto'; b.style.bottom = y + 'px';
+    b.style.left = pos.side === 'l' ? '14px' : 'auto'; b.style.right = pos.side === 'l' ? 'auto' : '14px';
+  }
+  function draggable(b, onTap) {
+    var saved = null, start = null, moved = false;
+    try { saved = JSON.parse(localStorage.getItem(POS_KEY) || 'null'); } catch (e) {}
+    if (saved && typeof saved.y === 'number') place(b, saved);
+    window.addEventListener('resize', function () { if (saved && b.isConnected) place(b, saved); });
+    b.addEventListener('pointerdown', function (e) { if (e.button) return; var r = b.getBoundingClientRect(); start = { x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top }; moved = false; try { b.setPointerCapture(e.pointerId); } catch (x) {} });
+    b.addEventListener('pointermove', function (e) {
+      if (!start) return;
+      if (!moved && Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) < 8) return;
+      moved = true; b.classList.add('drag');
+      var w = b.offsetWidth, h = b.offsetHeight;
+      b.style.right = 'auto'; b.style.bottom = 'auto';
+      b.style.left = Math.max(4, Math.min(e.clientX - start.dx, window.innerWidth - w - 4)) + 'px';
+      b.style.top = Math.max(4, Math.min(e.clientY - start.dy, window.innerHeight - h - 4)) + 'px';
+    });
+    var end = function () {
+      if (!start) return; start = null; b.classList.remove('drag');
+      if (!moved) return;
+      var r = b.getBoundingClientRect();
+      saved = { side: r.left + r.width / 2 < window.innerWidth / 2 ? 'l' : 'r', y: Math.round(window.innerHeight - r.bottom) };
+      place(b, saved); try { localStorage.setItem(POS_KEY, JSON.stringify(saved)); } catch (x) {}
+    };
+    b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end);
+    b.addEventListener('click', function (e) { if (moved) { moved = false; e.preventDefault(); e.stopPropagation(); return; } onTap(); });
+  }
+  draggable(document.getElementById("askFab"), function () { document.querySelector('nav button[data-tab="ask"]').click(); window.scrollTo(0, 0); var i = document.getElementById("askIn"); if (i) i.focus(); });
+})();</script>
 </body>
 </html>
