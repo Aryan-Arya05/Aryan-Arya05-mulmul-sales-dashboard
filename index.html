@@ -233,6 +233,10 @@ svg text{font-family:var(--sans);font-size:11px;fill:var(--muted)}
 #gate button:disabled{opacity:.6;cursor:default}
 #gate .or{text-align:center;font-size:12px;color:var(--muted);margin:12px 0 0}
 #gate .msg{font-size:13px;margin-top:12px;min-height:18px;color:#b3261e}
+.askfab{position:fixed;right:20px;bottom:20px;z-index:22;display:flex;align-items:center;gap:8px;height:50px;padding:0 20px 0 16px;border:0;border-radius:25px;background:var(--accent);color:var(--accent-fg);font:inherit;font-weight:700;font-size:15px;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+.askfab svg{width:22px;height:22px}
+body:has(nav button[data-tab="ask"].on) .askfab{display:none}
+@media print{.askfab{display:none}}
 </style>
 <!-- The shared Mulmul look: colours, typeface, frosted panels. Kept in one file so it is changed once for every app. -->
 <link rel="stylesheet" href="https://home.mulmul.co/theme.css">
@@ -1793,5 +1797,7 @@ $("#gateOut").onclick = signOut; $("#whoOut").onclick = signOut;
 sb.auth.onAuthStateChange((ev, session) => { if(session) setTimeout(() => enter(session), 0); else if(!started) showGate("signin"); });
 sb.auth.getSession().then(({ data }) => { if(data && data.session) enter(data.session); else showGate("signin"); });
 </script>
+<button type="button" class="askfab" id="askFab" aria-label="Ask a question about sales and stock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/><path d="M9 11h6M9 15h4"/></svg>Ask</button>
+<script>document.getElementById("askFab").onclick = () => { document.querySelector('nav button[data-tab="ask"]').click(); window.scrollTo(0, 0); const i = document.getElementById("askIn"); if (i) i.focus(); };</script>
 </body>
 </html>
